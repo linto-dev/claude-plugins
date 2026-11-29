@@ -1,7 +1,8 @@
 ---
 name: reviewing-readings
-description: 解説動画の読み上げの読みを、台本を書いた本人ではない立場で点検する。VOICEVOX の読み（out/voice-kana-<slug>.txt）を 1 件ずつ確かめ、読み違えた語を「ファイル・語・エンジンの読み・正しい読み・直し方の案」の表で返す。ファイルは変えない。narrating-video が音声を作った後に呼ぶほか、「読みを点検して」と頼まれたときに使う。
+description: 解説動画の読み上げの読みを、台本を書いた本人ではない立場で点検する。VOICEVOX の読み（out/voice-kana-[slug].txt）を 1 件ずつ確かめ、読み違えた語を「ファイル・語・エンジンの読み・正しい読み・直し方の案」の表で返す。ファイルは変えない。narrating-video が音声を作った後に呼ぶほか、「読みを点検して」と頼まれたときに使う。
 argument-hint: <slug>
+user-invocable: false
 context: fork
 agent: general-purpose
 background: false

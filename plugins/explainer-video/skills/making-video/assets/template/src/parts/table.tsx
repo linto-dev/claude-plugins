@@ -9,6 +9,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { LAYOUT_IGNORE } from "@/lib/layout";
 import { type FigureTone, mixColor, TONE_VAR } from "@/lib/palette";
 import { TEXT_SIZE, type TextSize } from "@/lib/text";
 import { cn } from "@/lib/utils";
@@ -50,6 +51,11 @@ export const DataTable: React.FC<{
 }) => {
   const tint =
     focusTone === "mark" ? "var(--marker)" : TONE_VAR[focusTone].tint;
+  // 罫線を付ける最後の行（出ている行のうち最後の行には付けない）
+  const lastShown = rows.reduce(
+    (last, _, r) => (!show || (show[r] ?? 0) > 0 ? r : last),
+    -1,
+  );
   return (
     <div className={className} style={{ width, ...style }}>
       <Table
@@ -79,6 +85,8 @@ export const DataTable: React.FC<{
         </TableHeader>
         <TableBody>
           {rows.map((row, r) => {
+            // まだ出ていない行（show が 0）は描かない。高さを取ると、外枠の中が空いて見える
+            if (show && (show[r] ?? 0) <= 0) return null;
             const f = focus[r] ?? 0;
             const s = strike[r] ?? 0;
             return (
@@ -101,12 +109,13 @@ export const DataTable: React.FC<{
                     key={c}
                     className={cn(
                       "relative px-4 py-2 leading-snug break-phrase whitespace-normal",
-                      r < rows.length - 1 && "border-b border-figure-gray",
+                      r < lastShown && "border-b border-figure-gray",
                     )}
                   >
                     <Rich text={cell} />
                     {s > 0 ? (
                       <span
+                        {...LAYOUT_IGNORE}
                         className="absolute top-1/2 left-0 h-0.5 bg-foreground"
                         style={{ width: `${s * 100}%` }}
                       />

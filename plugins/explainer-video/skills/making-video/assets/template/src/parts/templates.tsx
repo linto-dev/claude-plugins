@@ -5,6 +5,8 @@ import { useCurrentFrame, useVideoConfig } from "remotion";
 import { Card } from "@/components/ui/card";
 import { Item, ItemContent, ItemGroup, ItemMedia } from "@/components/ui/item";
 import { ramp, type StepApi, useSteps } from "@/lib/anim";
+import { LAYOUT_PLACEHOLDER, layoutArea } from "@/lib/layout";
+import { Phrase } from "@/lib/phrase";
 import { stepFrames } from "@/lib/timing";
 import { cn } from "@/lib/utils";
 import { AnswerCard, PageTag, ThinkTimer } from "./cards";
@@ -31,7 +33,12 @@ export const TitleScene: React.FC<{
   const s = show(0.8, 0.67);
   const src = show(1.33, 0.67);
   return (
-    <div lang="ja" className="absolute inset-0 bg-background font-sans">
+    // 表紙は字幕が無いので、画面全体（タイトルセーフの内側）を使う
+    <div
+      {...layoutArea("safe")}
+      lang="ja"
+      className="absolute inset-0 bg-background font-sans"
+    >
       <div className="absolute inset-0 flex flex-col items-center justify-center px-24 text-center">
         {kicker ? (
           <div
@@ -58,10 +65,10 @@ export const TitleScene: React.FC<{
       </div>
       {source ? (
         <div
-          className="absolute inset-x-0 text-center text-lg text-muted-foreground"
+          className="absolute inset-x-0 px-24 text-center text-lg break-phrase text-muted-foreground"
           style={{ bottom: 78, opacity: src }}
         >
-          {source}
+          <Phrase text={source} />
         </div>
       ) : null}
       {frame.voice ? (
@@ -81,9 +88,10 @@ export const AgendaScene: React.FC<{
   const { p } = useSteps(frame.steps);
   return (
     <SceneFrame {...frame}>
+      {/* ItemGroup は w-full を持つので、right ではなく width で幅を決める（DESIGN.md の「つまずきやすい所」） */}
       <ItemGroup
         className="absolute gap-3"
-        style={{ left: 240, right: 240, top: CONTENT.top + 12 }}
+        style={{ left: 240, width: 1920 - 480, top: CONTENT.top + 12 }}
       >
         {items.map((it, i) => {
           const on = current === undefined || current === i;
@@ -120,6 +128,7 @@ export const AgendaScene: React.FC<{
 
 // ───────── 要点を積む ─────────
 // items をステップ（step）ごとに 1 つずつ積む。side に図を渡すと左右に分ける（左に要点、右に図）。
+// dense は行の余白と間隔を詰める（見出し付きの要点を 4 つ以上積むと、既定の余白では区画の下にはみ出す）。
 export type ListItem = { step: number; text: string; head?: string };
 
 export const PointsScene: React.FC<{
@@ -127,13 +136,14 @@ export const PointsScene: React.FC<{
   items: readonly ListItem[];
   side?: (api: StepApi) => React.ReactNode;
   listWidth?: number;
-}> = ({ frame, items, side, listWidth = side ? 780 : 1440 }) => {
+  dense?: boolean;
+}> = ({ frame, items, side, listWidth = side ? 780 : 1440, dense = false }) => {
   const api = useSteps(frame.steps);
   const { p, index } = api;
   return (
     <SceneFrame {...frame}>
       <ItemGroup
-        className="absolute gap-4"
+        className={cn("absolute", dense ? "gap-2" : "gap-4")}
         style={{
           left: side ? CONTENT.left : (1920 - listWidth) / 2,
           top: CONTENT.top + 12,
@@ -150,8 +160,9 @@ export const PointsScene: React.FC<{
               key={i}
               variant="outline"
               className={cn(
-                "flex-nowrap items-start gap-4 px-6 py-4",
-                current && "border-3 border-primary",
+                "flex-nowrap items-start gap-4 px-6",
+                dense ? "py-2" : "py-4",
+                current && "border-primary ring-2 ring-primary",
                 !current && "text-muted-foreground",
               )}
               style={{
@@ -445,7 +456,9 @@ export const SourcesScene: React.FC<{
           style={{ opacity: p(0, 0.3 + entries.length * 0.13, 0.53) }}
         >
           {footer.map((line) => (
-            <div key={line}>{line}</div>
+            <div key={line} className="break-phrase">
+              <Phrase text={line} />
+            </div>
           ))}
         </div>
       </div>
@@ -460,6 +473,7 @@ export const PlaceholderScene: React.FC<{ frame: Frame; sceneKey: string }> = ({
 }) => (
   <SceneFrame {...frame}>
     <div
+      {...LAYOUT_PLACEHOLDER}
       className="absolute text-3xl text-muted-foreground"
       style={{ left: CONTENT.left, top: 300 }}
     >

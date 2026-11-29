@@ -1,14 +1,16 @@
 /**
- * Remotion Studio と CLI（npx remotion render）の設定。
- * Node の API（scripts/review.ts の bundle()）はこのファイルを読まないので、同じ別名と Tailwind の設定を scripts/bundle.ts で渡している。
+ * Remotion の CLI（npx remotion still・npx remotion render を直に使うとき）の設定。
+ * npm run render・npm run check-layout は Node の API で書き出すので、このファイルを読まない。
+ * 同じ設定（rspack・別名と Tailwind・並列数）を scripts/load.ts の bundleProject と src/lib/config.ts で渡している。
  *
  * All configuration options: https://remotion.dev/docs/config
  */
 import { Config } from "@remotion/cli/config";
 import { withProjectBundler } from "./scripts/bundle.ts";
+import { RENDER_CONCURRENCY } from "./src/lib/config.ts";
 
 Config.setRspack(true);
 Config.setVideoImageFormat("jpeg");
 Config.setOverwriteOutput(true);
-Config.setDefaultPremountInSeconds(2);
+Config.setConcurrency(RENDER_CONCURRENCY);
 Config.overrideBundlerConfig(withProjectBundler);

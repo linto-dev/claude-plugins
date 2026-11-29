@@ -14,7 +14,7 @@
     {
       "name": "explainer-video",
       "source": "./plugins/explainer-video",
-      "description": "原稿から、図と字幕と VOICEVOX の読み上げで解説する動画を Remotion で作る（企画と台本・読み上げ・シーン・点検・書き出しまで）"
+      "description": "原稿から、図と字幕と VOICEVOX の読み上げで解説する動画を Remotion で作る（企画と台本・読み上げ・シーン・配置の検査・書き出しまで）"
     }
   ]
 }
