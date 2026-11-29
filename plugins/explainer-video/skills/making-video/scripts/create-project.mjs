@@ -2,7 +2,8 @@
 // 雛形（../assets/template）から、解説動画の新しいプロジェクトを作る。
 //   node create-project.mjs <作る場所> [--no-install] [--no-skills]
 // 作る場所は、まだ無いフォルダか、空のフォルダ（.DS_Store だけはあってよい）。
-// 依存関係を入れ（npm install）、Remotion 公式の Agent Skills を入れる（npx remotion skills add）。
+// 依存関係を入れ（npm install）、Remotion 公式の Agent Skills を入れる（remotion skills add）。
+// npx は通さず、プロジェクトの node_modules/.bin から直に呼ぶ（パスに ":" があると npx が動かない）。
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -48,17 +49,18 @@ if (install) {
   run("npm", ["install", "--loglevel=error", "--no-fund", "--no-audit"]);
 }
 if (install && skills) {
-  console.log("Remotion 公式の Agent Skills を入れています（npx remotion skills add）…");
+  console.log("Remotion 公式の Agent Skills を入れています（remotion skills add）…");
   try {
-    run("npx", ["remotion", "skills", "add"]);
+    run(path.join(dest, "node_modules/.bin/remotion"), ["skills", "add"]);
   } catch {
-    console.warn("公式のスキルを入れられませんでした。後でプロジェクトのルートで npx remotion skills add を実行してください。");
+    console.warn("公式のスキルを入れられませんでした。後でプロジェクトのルートで ./node_modules/.bin/remotion skills add を実行してください。");
   }
 }
 
 console.log(`
 できました。次の手順:
   cd ${dest}
-  npm run dev                    # Remotion Studio（見本の動画 sample がある）
-  npm run new-video -- <slug>    # 新しい動画のフォルダを作る
+  npm run new-video -- <slug>        # 新しい動画のフォルダを作る（見本の動画 sample を写す）
+  npm run check-layout -- <slug>     # 配置の検査
+  npm run render -- <slug>           # 書き出し・音量の仕上げ・概要欄
 見た目の決まりは DESIGN.md、コマンドは README.md にあります。`);

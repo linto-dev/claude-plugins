@@ -37,10 +37,9 @@
     "typescript": "5.9.3"
   },
   "scripts": {
-    "dev": "remotion studio",
     "new-video": "node scripts/new-video.ts",
     "voice": "node scripts/voice.ts",
-    "review": "node scripts/review.ts",
+    "check-layout": "node scripts/check-layout.ts",
     "storyboard": "node scripts/storyboard.ts",
     "chapters": "node scripts/chapters.ts",
     "render": "node scripts/render.ts",
@@ -53,6 +52,7 @@
     "esbuild": false
   },
   "sideEffects": [
-    "*.css"
+    "*.css",
+    "./src/lib/fonts.ts"
   ]
 }

@@ -18,10 +18,11 @@
 
 ## Remotion 公式のスキルとの関係
 
-Remotion の書き方は、公式の Agent Skills（`npx remotion skills add` で `.claude/skills/` に入る `remotion-*`）に従う。公式から外れるのは次の 2 つだけ。
+Remotion の書き方は、公式の Agent Skills（`npx remotion skills add` で `.claude/skills/` に入る `remotion-*`）に従う。公式から外れるのは次の 3 つだけ。
 
 1. 台本と読み上げから尺や中身を作る部分（シーンの並び・ステップの尺・字幕・読み上げ）は、Studio で手で編集するための構造（`Interactive`・`Track`・JSX に直に書いた尺）にしない。公式の remotion-interactivity の「外部のデータから作る部分はプログラムのままでよい」に当たる。尺を Studio で動かしても、台本を直して音声を作り直すと消えるので、直すときは台本（`script.ts`）を直す。
 2. 文字の大きさは、この文書の「文字」の段階に従う。公式の目安（幅 1080px の画面で見出し 84px・本文 44px）は短い紹介動画向けで、ラベルの多い図解には入らない。
+3. Studio を開かない。公式の remotion-best-practices は「動画を作るときは Studio を開き、書き出しは頼まれたときだけ」とするが、このプロジェクトは原稿から公開用の MP4 を作ることが目的で、途中の見た目は `npm run check-layout`（配置を DOM で測る）で確かめ、最後に `npm run render` で書き出す。
 
 ほかは公式どおりにする。主なもの:
 
@@ -49,6 +50,7 @@ Remotion の書き方は、公式の Agent Skills（`npx remotion skills add` �
 
 - 左右 96px・上下 54px は、テレビのタイトルセーフ（画面の 5%）。大事な文字はこの内側に置く
 - 図は `CONTENT` からはみ出さない。字幕の区画に図を置かない
+- 区画の値は `src/lib/config.ts` の `AREAS`。`SceneFrame` が各区画の要素に `data-layout-area` を付け、`npm run check-layout` がその区画に収まるかを測る。画面全体を使う型（表紙）は `layoutArea("safe")` を付ける
 
 ## className と style の分担
 
@@ -188,3 +190,5 @@ Remotion の書き方は、公式の Agent Skills（`npx remotion skills add` �
 - `Card` は `overflow-hidden` を持つ。枠の外にはみ出す子（チップ・番号）があるときは `overflow-visible` を足す
 - Tailwind の preflight で `box-sizing: border-box` になる。幅に余白と枠線が含まれるので、文字が収まらないときは幅を広げる
 - `Rich` の `__…__`（下線）の中に `{{…}}`（マーカー）は書けない。下線を分けて書く
+- 意図して文字に重ねる飾り（取り消し線など）は、`npm run check-layout` に「線が文字にかかる」と言われる。その要素に `{...LAYOUT_IGNORE}`（`src/lib/layout.ts`）を付ける。範囲の囲み（破線）の縁に地のあるラベルを載せるのはよい（検査も指摘しない）
+- 読み込むだけで効くファイル（`src/lib/fonts.ts` のような副作用の import）を足すときは、`package.json` の `sideEffects` に足す。足さないと、書き出しのバンドルで消える（Studio では消えないので気付きにくい）

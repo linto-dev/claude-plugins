@@ -1,8 +1,9 @@
 // 動画の台本（src/videos/<slug>/script.ts）を VOICEVOX エンジンで音声にする。
-//   docker run -d --rm --name voicevox-engine -p 127.0.0.1:50021:50021 voicevox/voicevox_engine:cpu-latest
+//   docker run -d --rm --name voicevox-engine -e VV_CPU_NUM_THREADS=$(getconf _NPROCESSORS_ONLN) -p 127.0.0.1:50021:50021 voicevox/voicevox_engine:cpu-latest
 //   npm run voice -- <slug>
 // 出力: public/voice/<slug>/<scene>-<n>.wav、src/videos/<slug>/voice.ts（各音声の秒数とクレジット）、out/voice-kana-<slug>.txt（読みの確認用）
-// 文と設定が前回と同じ音声は作り直さない（public/voice/<slug>/manifest.json）。台本から消えたステップの音声は消す。
+// 文と設定が前回と同じ音声は作り直さず、エンジンにも問い合わせない（読みも public/voice/<slug>/manifest.json に控える）。
+// 台本から消えたステップの音声は消す。
 import { createHash } from "node:crypto";
 import {
   existsSync,
@@ -73,7 +74,7 @@ const engine = async (path: string, init?: RequestInit) => {
     if (e instanceof TypeError) {
       console.error(
         `VOICEVOX エンジン（${ENGINE}）につながりません。次で起動してから、もう一度実行してください。\n` +
-          "  docker run -d --rm --name voicevox-engine -p 127.0.0.1:50021:50021 voicevox/voicevox_engine:cpu-latest",
+          "  docker run -d --rm --name voicevox-engine -e VV_CPU_NUM_THREADS=$(getconf _NPROCESSORS_ONLN) -p 127.0.0.1:50021:50021 voicevox/voicevox_engine:cpu-latest",
       );
       process.exit(1);
     }
@@ -128,7 +129,9 @@ const voiceDir = new URL(`public/voice/${slug}/`, root);
 mkdirSync(voiceDir, { recursive: true });
 mkdirSync(new URL("out/", root), { recursive: true });
 const manifestUrl = new URL("manifest.json", voiceDir);
-const manifest: Record<string, string> = existsSync(manifestUrl)
+// 音声ごとの、文と設定のハッシュとエンジンの読み（前の形式はハッシュの文字列だけ）
+type Entry = { hash: string; kana: string };
+const manifest: Record<string, Entry | string> = existsSync(manifestUrl)
   ? JSON.parse(readFileSync(manifestUrl, "utf8"))
   : {};
 
@@ -150,7 +153,8 @@ const wavSeconds = (buf: Buffer) => {
 const seconds: Record<string, (number | null)[]> = {};
 const kanaLines: string[] = [];
 const used = new Set<string>();
-let made = 0;
+const madeFiles: string[] = [];
+const removed: string[] = [];
 for (const [key, steps] of Object.entries(SCRIPT)) {
   seconds[key] = [];
   for (const [i, step] of steps.entries()) {
@@ -174,24 +178,30 @@ for (const [key, steps] of Object.entries(SCRIPT)) {
         }),
       )
       .digest("hex");
-    const query = await (
-      await engine(
-        `/audio_query?speaker=${style.id}&text=${encodeURIComponent(text)}`,
-        { method: "POST" },
-      )
-    ).json();
-    kanaLines.push(`${file}\t${text}\n\t${query.kana}`);
-    if (manifest[file] !== hash || !existsSync(url)) {
-      const res = await engine(`/synthesis?speaker=${style.id}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...query, ...PARAMS }),
-      });
-      writeFileSync(url, Buffer.from(await res.arrayBuffer()));
-      manifest[file] = hash;
-      made++;
-      console.log(`作成 ${file}`);
+    const prev = manifest[file];
+    const prevHash = typeof prev === "string" ? prev : prev?.hash;
+    const fresh = prevHash === hash && existsSync(url);
+    let kana = fresh && typeof prev === "object" ? prev.kana : undefined;
+    if (!fresh || kana === undefined) {
+      const query = await (
+        await engine(
+          `/audio_query?speaker=${style.id}&text=${encodeURIComponent(text)}`,
+          { method: "POST" },
+        )
+      ).json();
+      kana = query.kana as string;
+      if (!fresh) {
+        const res = await engine(`/synthesis?speaker=${style.id}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...query, ...PARAMS }),
+        });
+        writeFileSync(url, Buffer.from(await res.arrayBuffer()));
+        madeFiles.push(file);
+      }
+      manifest[file] = { hash, kana };
     }
+    kanaLines.push(`${file}\t${text}\n\t${kana}`);
     seconds[key].push(Math.round(wavSeconds(readFileSync(url)) * 1000) / 1000);
   }
 }
@@ -201,7 +211,7 @@ for (const f of readdirSync(voiceDir)) {
   if (f.endsWith(".wav") && !used.has(f)) {
     rmSync(new URL(f, voiceDir));
     delete manifest[f];
-    console.log(`削除 ${f}`);
+    removed.push(f);
   }
 }
 
@@ -219,7 +229,15 @@ writeFileSync(
 const total = Object.values(seconds)
   .flat()
   .reduce<number>((a, b) => a + (b ?? 0), 0);
+// 一覧は短く出す（全部の名前を並べると、呼んだ側の会話が長くなる）
+const list = (files: string[]) =>
+  files.length > 20
+    ? `${files.slice(0, 20).join(" ")} …ほか ${files.length - 20} 件`
+    : files.join(" ");
+if (madeFiles.length)
+  console.log(`作成 ${madeFiles.length} 件: ${list(madeFiles)}`);
+if (removed.length) console.log(`削除 ${removed.length} 件: ${list(removed)}`);
 console.log(
-  `作成 ${made} 件、読み上げの合計 ${total.toFixed(1)} 秒（${(total / 60).toFixed(1)} 分）`,
+  `作成 ${madeFiles.length} 件・そのまま ${used.size - madeFiles.length} 件、読み上げの合計 ${total.toFixed(1)} 秒（${(total / 60).toFixed(1)} 分）`,
 );
 console.log(`読みの確認: out/voice-kana-${slug}.txt`);

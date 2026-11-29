@@ -225,8 +225,9 @@ export const Note: React.FC<{
     <div
       className={cn(
         "font-bold",
-        TEXT_SIZE[size],
-        tone === "neutral" ? "text-foreground" : HEAD_TEXT[tone],
+        tone === "neutral"
+          ? "text-base text-muted-foreground"
+          : [TEXT_SIZE[size], HEAD_TEXT[tone]],
       )}
     >
       {head}

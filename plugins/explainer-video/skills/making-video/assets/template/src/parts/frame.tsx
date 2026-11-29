@@ -14,18 +14,15 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { EASE_OUT, ramp, useSteps } from "@/lib/anim";
+import { AREAS } from "@/lib/config";
+import { layoutArea } from "@/lib/layout";
 import { Phrase } from "@/lib/phrase";
 import type { TimedStep } from "@/lib/step";
 import { stepStarts, toFrames, VOICE_DELAY } from "@/lib/timing";
 import { cn } from "@/lib/utils";
 
-/** 図を置く区画（左右 96px・上は見出しの下、下は字幕の上） */
-export const CONTENT = {
-  top: 177,
-  bottom: 807,
-  left: 96,
-  right: 1824,
-} as const;
+/** 図を置く区画（左右 96px・上は見出しの下、下は字幕の上）。値は src/lib/config.ts の AREAS */
+export const CONTENT = AREAS.content;
 const CAPTION_TOP = 840;
 
 export type SceneFrameProps = {
@@ -53,6 +50,7 @@ export const SceneFrame: React.FC<SceneFrameProps> = ({
   return (
     <AbsoluteFill lang="ja" className="bg-background font-sans text-foreground">
       <div
+        {...layoutArea("head")}
         className="absolute"
         style={{
           left: CONTENT.left,
@@ -68,7 +66,7 @@ export const SceneFrame: React.FC<SceneFrameProps> = ({
       {stage?.list.length ? (
         <StageBar list={stage.list} current={stage.current} opacity={head} />
       ) : null}
-      <AbsoluteFill>{children}</AbsoluteFill>
+      <AbsoluteFill {...layoutArea("content")}>{children}</AbsoluteFill>
       <Caption steps={steps} />
       {voice ? <Narration voice={voice} steps={steps} /> : null}
     </AbsoluteFill>
@@ -84,6 +82,7 @@ const StageBar: React.FC<{
   const idx = list.indexOf(current);
   return (
     <div
+      {...layoutArea("head")}
       className="absolute flex gap-3"
       style={{ right: CONTENT.left, top: 60, opacity }}
     >
@@ -180,6 +179,7 @@ const Caption: React.FC<{ steps: readonly TimedStep[] }> = ({ steps }) => {
       />
       {prev && outP > 0 ? (
         <div
+          {...layoutArea("caption")}
           className={cn(box, captionSize(prev))}
           style={{ ...place, opacity: outP }}
         >
@@ -188,6 +188,7 @@ const Caption: React.FC<{ steps: readonly TimedStep[] }> = ({ steps }) => {
       ) : null}
       {now ? (
         <div
+          {...layoutArea("caption")}
           className={cn(box, captionSize(now))}
           style={{ ...place, opacity: inP, translate: `0 ${(1 - inP) * 12}px` }}
         >

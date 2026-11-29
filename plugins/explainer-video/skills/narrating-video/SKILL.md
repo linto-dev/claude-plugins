@@ -1,8 +1,8 @@
 ---
 name: narrating-video
-description: 解説動画の台本（script.ts）から VOICEVOX で読み上げ音声を作り、読みを書いた本人ではない立場で点検させて（reviewing-readings）、読み違いを置き換え表・ユーザー辞書・say で直し、音声と絵コンテを作り直す。making-video から呼ばれるほか、「読み上げを作って」「読みを直して」「台本を直したので音声を作り直して」と頼まれたときに使う。
+description: 解説動画の台本（script.ts）から VOICEVOX で読み上げ音声を作り、読みを書いた本人ではない立場で 1 回点検させて（reviewing-readings）、読み違いを置き換え表・ユーザー辞書・say で直し、音声と絵コンテを作り直す。making-video から呼ばれるほか、「読み上げを作って」「読みを直して」「台本を直したので音声を作り直して」と頼まれたときに使う。
 argument-hint: <slug>
-allowed-tools: Bash(npm run voice *), Bash(npm run storyboard *), Bash(docker ps *), Bash(curl -s http://127.0.0.1:50021/*)
+allowed-tools: Bash(npm run voice *), Bash(node scripts/voice.ts *), Bash(npm run storyboard *), Bash(docker ps *), Bash(curl -s http://127.0.0.1:50021/*)
 ---
 
 # 読み上げを作る
@@ -32,11 +32,12 @@ allowed-tools: Bash(npm run voice *), Bash(npm run storyboard *), Bash(docker ps
 ### 1. エンジンを用意する
 
 ```bash
-docker ps --format '{{.Names}}' | grep -x voicevox-engine || docker run -d --rm --name voicevox-engine -p 127.0.0.1:50021:50021 voicevox/voicevox_engine:cpu-latest
+docker ps --format '{{.Names}}' | grep -x voicevox-engine || docker run -d --rm --name voicevox-engine -e VV_CPU_NUM_THREADS=$(getconf _NPROCESSORS_ONLN) -p 127.0.0.1:50021:50021 voicevox/voicevox_engine:cpu-latest
 curl -s http://127.0.0.1:50021/version
 ```
 
 - 版が返るまで数秒〜数十秒かかる。返らなければ数秒おいて確かめ直す
+- `VV_CPU_NUM_THREADS` はエンジンが使う CPU のスレッド数（既定より 2 割ほど速い）。既に動いているエンジンはそのまま使う
 - 既に動いていたか、この会話で起動したかを控える（6 で止めるかどうかに使う）
 
 ### 2. 読み違えやすい語を先に直す
@@ -54,6 +55,7 @@ npm run voice -- <slug>
 ```
 
 - 1 件に 1〜3 秒かかる。ステップが 200 を超えるなど 10 分を超えそうなときは、Bash の run_in_background で動かし、終わりの通知を待つ
+- 文と設定が前回と同じ音声は、作り直さず、エンジンにも問い合わせない（読みも控えてある）。直した文だけが作り直されるので、何度動かしてもよい
 - 話者が見つからないと、使える話者とスタイルの一覧が出る。`script.ts` の `VOICE` を直す
 - 終わると、読みの確認用のファイル `out/voice-kana-<slug>.txt` ができる
 
@@ -76,7 +78,7 @@ Skill ツールで `explainer-video:reviewing-readings` を呼ぶ。引数は sl
   npm run voice -- <slug>
   ```
 
-- 直した語だけを `out/voice-kana-<slug>.txt` で確かめる。点検を呼び直すのは、直した語が 20 を超えたときか、`USER_DICT` を変えたときだけ（1 回まで）
+- 直した語だけを `out/voice-kana-<slug>.txt` で確かめる（`grep` で直した語の行を引く）。点検は呼び直さない。直した語の読みが崩れていたら、自分で直して確かめる
 - 読みは正しいが句の切れ方が少し不自然な所（「始める側か」のような切れ目）は、直さずに報告に残してよい
 
 ### 6. 絵コンテを作り直し、報告する

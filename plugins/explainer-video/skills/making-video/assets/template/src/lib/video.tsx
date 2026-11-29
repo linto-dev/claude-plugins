@@ -1,18 +1,28 @@
 // 動画を組み立てる。各動画の kit.ts が createKit で台本と音声を束ね、index.tsx が buildVideo でシーンを並べる。
 // 尺は台本と読み上げの長さから計算する（Studio で手で動かす構造にはしない。DESIGN.md の「Remotion 公式のスキルとの関係」）。
+// 入力の props に layoutCheck: true があると、各フレームの配置を測って console に書く（npm run check-layout。src/lib/layout.ts）。
 import { linearTiming, TransitionSeries } from "@remotion/transitions";
 import { fade } from "@remotion/transitions/fade";
 import { slide } from "@remotion/transitions/slide";
 import type React from "react";
-import { Fragment } from "react";
+import { Fragment, useLayoutEffect, useRef } from "react";
 import {
   AbsoluteFill,
   type CalculateMetadataFunction,
-  Composition,
-  Folder,
+  getInputProps,
+  useCurrentFrame,
+  useDelayRender,
 } from "remotion";
 import { type Frame, PlaceholderScene } from "@/parts/templates";
 import { FPS, HEIGHT, WIDTH } from "./config";
+import {
+  fontLoaded,
+  LAYOUT_LOG,
+  LAYOUT_PROP,
+  LAYOUT_ROOT,
+  type LayoutReport,
+  measureLayout,
+} from "./layout";
 import type { Script, TimedStep } from "./step";
 import {
   buildTimeline,
@@ -57,7 +67,7 @@ type KitLike<K extends string> = {
   frameOf: (key: K) => Frame;
 };
 
-export type SceneEntry = {
+type SceneEntry = {
   key: string;
   name: string;
   frames: number;
@@ -91,7 +101,7 @@ export const buildVideo = <K extends string>(
 
   // biome-ignore lint/correctness/noComponentHookFactories: buildVideo は各動画の index.tsx の読み込み時に 1 回だけ呼ぶ（描画のたびには作らない）
   const Video: React.FC = () => (
-    <AbsoluteFill className="bg-background">
+    <AbsoluteFill {...LAYOUT_ROOT} className="bg-background">
       <TransitionSeries>
         {list.map((s, i) => (
           <Fragment key={s.key}>
@@ -112,6 +122,7 @@ export const buildVideo = <K extends string>(
           </Fragment>
         ))}
       </TransitionSeries>
+      {getInputProps()[LAYOUT_PROP] ? <LayoutProbe /> : null}
     </AbsoluteFill>
   );
 
@@ -125,24 +136,45 @@ export const buildVideo = <K extends string>(
     height: HEIGHT,
   });
 
-  return { id: kit.meta.slug, Video, calculateMetadata, scenes: list };
+  return { id: kit.meta.slug, Video, calculateMetadata };
 };
 
-type BuiltVideo = ReturnType<typeof buildVideo>;
-
-/** シーンを 1 つずつ確かめるコンポジション（ID は <slug>-<番号>-<キー>）を Folder にまとめる */
-export const sceneFolder = (video: Pick<BuiltVideo, "id" | "scenes">) => (
-  <Folder name={`${video.id}-scenes`}>
-    {video.scenes.map((s, i) => (
-      <Composition
-        key={s.key}
-        id={`${video.id}-${String(i + 1).padStart(2, "0")}-${s.key}`}
-        component={s.Component}
-        durationInFrames={s.frames}
-        fps={FPS}
-        width={WIDTH}
-        height={HEIGHT}
-      />
-    ))}
-  </Folder>
-);
+/**
+ * 配置の検査: 各フレームの描画が終わった時点で DOM を測り、console で scripts/check-layout.ts に渡す。
+ * 測り終えるまで、そのフレームの書き出しを待たせる。
+ */
+const LayoutProbe: React.FC = () => {
+  const frame = useCurrentFrame();
+  const ref = useRef<HTMLSpanElement>(null);
+  const { delayRender, continueRender } = useDelayRender();
+  useLayoutEffect(() => {
+    const root = ref.current?.closest("[data-layout-root]");
+    if (!root) return;
+    const handle = delayRender(`配置の検査（${frame}）`);
+    let raf = 0;
+    let done = false;
+    let tries = 0;
+    const run = () => {
+      // 各タブの最初のフレームは、Remotion が描画先（portal）を画面に付ける前、字体を読み終える前に呼ばれる。
+      // 付いて、字体が使えるようになるまで待つ（字体は 10 秒で諦め、検査が「字体が読み込まれていない」と報告する）
+      const shown = root.getBoundingClientRect().width > 0;
+      if (!shown || (!fontLoaded(root) && tries++ < 600)) {
+        raf = requestAnimationFrame(run);
+        return;
+      }
+      const report: LayoutReport = {
+        frame,
+        issues: measureLayout(root, WIDTH),
+      };
+      console.log(`${LAYOUT_LOG}${JSON.stringify(report)}`);
+      done = true;
+      continueRender(handle);
+    };
+    run();
+    return () => {
+      cancelAnimationFrame(raf);
+      if (!done) continueRender(handle);
+    };
+  }, [frame, delayRender, continueRender]);
+  return <span ref={ref} hidden />;
+};

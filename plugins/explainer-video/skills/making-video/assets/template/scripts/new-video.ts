@@ -93,7 +93,6 @@ const composition = `<Composition
         height={1080}
         calculateMetadata={${name}.calculateMetadata}
       />
-      {sceneFolder(${name})}
       `;
 writeFileSync(
   rootFile,
@@ -106,10 +105,11 @@ writeFileSync(
 );
 // import の並びと字下げを Biome にそろえさせる（失敗しても登録はできている）
 try {
-  execFileSync("npx", ["biome", "check", "--write", "src/Root.tsx"], {
-    cwd: ROOT,
-    stdio: "ignore",
-  });
+  execFileSync(
+    path.join(ROOT, "node_modules/.bin/biome"),
+    ["check", "--write", "src/Root.tsx"],
+    { cwd: ROOT, stdio: "ignore" },
+  );
 } catch {
   console.warn(
     "src/Root.tsx の整形に失敗しました。npm run check で整えてください。",

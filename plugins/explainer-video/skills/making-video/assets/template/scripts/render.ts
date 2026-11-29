@@ -1,9 +1,14 @@
 // 動画を書き出し、音量を YouTube 向けにそろえ、概要欄のチャプターを作る。
 //   npm run render -- <slug>
 // 出力: out/<slug>.mp4（書き出したまま）・out/<slug>-master.mp4（公開用）・out/<slug>-description.txt
-// 書き出しの細かい指定（並列数・画質など）を変えるときは、npx remotion render を直接使う（Remotion 公式の remotion-render スキル）。
+// Remotion の Node API で書き出す（npx を通さない。並列数は src/lib/config.ts の RENDER_CONCURRENCY）。進み具合は 10% ごとに 1 行だけ出す。
+// 会社で使うときは、環境変数 REMOTION_LICENSE_KEY にライセンスキーを入れる（Remotion 公式の remotion-license スキル）。
 import { execFileSync } from "node:child_process";
-import { loadVideo } from "./load.ts";
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+import { renderMedia, selectComposition } from "@remotion/renderer";
+import { RENDER_CONCURRENCY } from "../src/lib/config.ts";
+import { bundleProject, clock, loadVideo, ROOT } from "./load.ts";
 
 const v = await loadVideo(process.argv[2], "npm run render -- <slug>");
 if (!v.voiced) {
@@ -12,14 +17,49 @@ if (!v.voiced) {
   );
   process.exit(1);
 }
-const run = (cmd: string, args: string[]) =>
-  execFileSync(cmd, args, { stdio: "inherit" });
+const started = Date.now();
+const elapsed = () => `${((Date.now() - started) / 60000).toFixed(1)} 分`;
+const out = path.join(ROOT, "out", `${v.slug}.mp4`);
+const master = path.join(ROOT, "out", `${v.slug}-master.mp4`);
+mkdirSync(path.dirname(out), { recursive: true });
 
-run("npx", ["remotion", "render", v.slug, `out/${v.slug}.mp4`]);
-run("sh", [
-  "scripts/master.sh",
-  `out/${v.slug}.mp4`,
-  `out/${v.slug}-master.mp4`,
-]);
-run("node", ["scripts/chapters.ts", v.slug]);
-console.log(`公開用: out/${v.slug}-master.mp4`);
+const serveUrl = await bundleProject();
+const composition = await selectComposition({
+  serveUrl,
+  id: v.slug,
+  logLevel: "error",
+});
+console.log(
+  `書き出し: ${v.slug}（${clock(composition.durationInFrames)}・${composition.durationInFrames} フレーム）`,
+);
+let shown = -1;
+await renderMedia({
+  composition,
+  serveUrl,
+  codec: "h264",
+  outputLocation: out,
+  imageFormat: "jpeg",
+  concurrency: RENDER_CONCURRENCY,
+  overwrite: true,
+  logLevel: "error",
+  licenseKey: process.env.REMOTION_LICENSE_KEY ?? null,
+  onProgress: ({ progress }) => {
+    const step = Math.floor(progress * 10);
+    if (step > shown) {
+      shown = step;
+      console.log(`  ${step * 10}%（${elapsed()}）`);
+    }
+  },
+});
+
+execFileSync("sh", [path.join(ROOT, "scripts/master.sh"), out, master], {
+  stdio: "inherit",
+});
+execFileSync(
+  process.execPath,
+  [path.join(ROOT, "scripts/chapters.ts"), v.slug],
+  {
+    stdio: "inherit",
+  },
+);
+console.log(`公開用: out/${v.slug}-master.mp4（全体 ${elapsed()}）`);
