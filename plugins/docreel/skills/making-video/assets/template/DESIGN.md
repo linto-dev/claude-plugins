@@ -214,6 +214,8 @@ Remotion の書き方は、公式の Agent Skills（`npx remotion skills add` �
 
 - `ItemGroup` は `w-full` を持つので、`absolute` で `left`・`right` を指定しても幅が画面の外まで伸びる。`width` を指定する
 - `Table` は `border-collapse` なので、行を `opacity` で消しても罫線が残る。行を出し入れする表は `DataTable`（`border-separate`）を使う
+- 角丸の枠（`rounded-*` と `border-*`）の中で、地のある要素（表の見出しの行・強調した行）を角まで置くと、四角い地が枠の角の線に重なって欠けて見える。枠は `overflow-hidden` の箱に付けて、中身を角丸の内側で切る（`DataTable` と同じ）。`npm run check-layout` が「枠の角に中の地が重なる」と指摘する
+- 黒丸の番号は `NumTag` を使う。1〜2 桁の数字は、桁数によらず同じ大きさの正円になる（直径は文字の 2 倍）。`Badge` に数字を入れると、2 桁で横に伸びる
 - `Card` は `overflow-hidden` を持つ。枠の外にはみ出す子（チップ・番号）があるときは `overflow-visible` を足す
 - Tailwind の preflight で `box-sizing: border-box` になる。幅に余白と枠線が含まれるので、文字が収まらないときは幅を広げる
 - `Rich` の `__…__`（下線）の中に `{{…}}`（マーカー）は書けない。下線を分けて書く

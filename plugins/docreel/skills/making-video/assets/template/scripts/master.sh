@@ -1,6 +1,6 @@
 #!/bin/sh
 # 書き出した動画の音量を YouTube 向けにそろえる（映像はそのままコピー）。
-#   npm run master -- out/<slug>.mp4 out/<slug>-master.mp4
+#   npm run master -- <入力.mp4> <出力.mp4>（npm run render が、書き出したままの out/<slug>.render.mp4 から out/<slug>.mp4 を作るときに使う）
 # 統合ラウドネスを測り（ebur128）、-15 LUFS になる一定の利得をかけ、ピークをリミッタで -2.5 dBFS に抑える。
 # AAC にするとピークが少し持ち上がるので、仕上がりのトゥルーピークは -2 dBFS 前後（目標の -1.5 dBTP より下）。
 # 読み上げだけの音声なので一定の利得で足りる。loudnorm の 2 パス（内部で 192kHz に上げる）より 3 倍ほど速い。

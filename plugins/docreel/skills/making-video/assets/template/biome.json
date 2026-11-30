@@ -57,8 +57,10 @@
           "options": {
             "allowedClasses": [
               "min-w-[3.2em]",
+              "pb-[0.14em]",
               "px-[0.3em]",
               "px-[0.5em]",
+              "size-[2em]",
               "text-[0.8em]",
               "w-[1.6em]",
               "w-[4.5em]",

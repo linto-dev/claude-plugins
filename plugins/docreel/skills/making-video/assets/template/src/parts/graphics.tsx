@@ -144,15 +144,32 @@ export const Chip: React.FC<{
   </Badge>
 );
 
-/** 番号や記号のタグ（黒地に白抜き。設問番号・手順の番号など） */
+/** 正円にする中身（1〜2 桁の数字） */
+const ROUND_TAG = /^\d{1,2}$/;
+
+/**
+ * 番号や記号のタグ（黒地に白抜き。設問番号・手順の番号など）。
+ * 1〜2 桁の数字は、桁数によらず同じ大きさの正円にする（直径は文字の 2 倍）。ほかの文字（「問い」「IPv4」など）は横長のバッジ
+ */
 export const NumTag: React.FC<{
   children: React.ReactNode;
   size?: "sm" | "base" | "lg" | "xl" | "2xl";
-}> = ({ children, size = "xl" }) => (
-  <Badge variant="ink" size={size}>
-    {children}
-  </Badge>
-);
+}> = ({ children, size = "xl" }) => {
+  const round =
+    (typeof children === "number" || typeof children === "string") &&
+    ROUND_TAG.test(String(children));
+  return (
+    <Badge
+      variant="ink"
+      size={size}
+      className={cn(
+        round && "size-[2em] px-0 py-0 pb-[0.14em] leading-none tabular-nums",
+      )}
+    >
+      {children}
+    </Badge>
+  );
+};
 
 /** 囲みの枠の色（Card に足す）。neutral は Card の既定の淡い枠、emphasis は解説の要点の淡い黄色の地 */
 export const TONE_RING: Record<EmphasisTone, string> = {
