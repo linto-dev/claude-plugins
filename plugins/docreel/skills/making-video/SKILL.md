@@ -47,6 +47,7 @@ making-video（このスキル）     プロジェクトを用意し、工程を
 - 引数の原稿を読む。原稿が無ければ、何を動画にしたいかを AskUserQuestion で聞く
 - プロジェクトがあるかを確かめる。引数にプロジェクトの場所があればそこ、無ければ今のフォルダと原稿の近くを探す。目印は、`package.json` に `remotion` があり、`scripts/voice.ts` と `DESIGN.md` と `src/videos/` があること
 - プロジェクトに `scripts/check-layout.ts` が無ければ、古い雛形から作ったプロジェクト。続ける前に、雛形（`${CLAUDE_SKILL_DIR}/assets/template`）との違いを利用者に示し、新しいスクリプトと部品を写してよいかを AskUserQuestion で聞く
+- プロジェクトの CLAUDE.md・README.md・package.json の description に旧名の `explainer-video` があれば、`docreel` に置き換える（0.3.0 でプラグインの名前を変えた。`/explainer-video:...` のスキルはもう無い）
 - 道具を確かめる: `node --version`（20.19 以上・22.13 以上・24 以上）、`docker --version`、`ffmpeg -version`。無いものがあれば、入れ方を示して利用者に頼む（Docker が無ければ読み上げを作れない）
 - 作りかけの動画の続きなら、`src/videos/<slug>/` を見て、どこまで進んだかを決める。
 
@@ -78,21 +79,21 @@ making-video（このスキル）     プロジェクトを用意し、工程を
 
 ### 3. 企画と台本
 
-Skill ツールで `explainer-video:planning-video` を呼ぶ。引数は原稿のパスとプロジェクトの場所。動画の形・長さ・範囲を利用者と決め、`src/videos/<slug>/` の plan.ts と script.ts を書き、利用者の了承を得るところまで進む。
+Skill ツールで `docreel:planning-video` を呼ぶ。引数は原稿のパスとプロジェクトの場所。動画の形・長さ・範囲を利用者と決め、`src/videos/<slug>/` の plan.ts と script.ts を書き、利用者の了承を得るところまで進む。
 
 原稿が長く、シリーズ（複数の動画）に分けると決まったときは、シリーズ全体の目次と約束（plan.ts の決めたこと）を先に決め、1 本ずつ 4〜6 を回す。2 本目からは 3 の聞き取りを短くする（決めたことを引き継ぐ）。
 
 ### 4. 読み上げ
 
-Skill ツールで `explainer-video:narrating-video` を呼ぶ。引数は slug。
+Skill ツールで `docreel:narrating-video` を呼ぶ。引数は slug。
 
 ### 5. シーン
 
-Skill ツールで `explainer-video:building-scenes` を呼ぶ。引数は slug。
+Skill ツールで `docreel:building-scenes` を呼ぶ。引数は slug。
 
 ### 6. 書き出し
 
-Skill ツールで `explainer-video:finishing-video` を呼ぶ。引数は slug。公開用の MP4（音量を -15 LUFS にそろえたもの）と概要欄まで作る。
+Skill ツールで `docreel:finishing-video` を呼ぶ。引数は slug。公開用の MP4（音量を -15 LUFS にそろえたもの）と概要欄まで作る。
 
 ### 7. 報告する
 

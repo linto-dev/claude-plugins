@@ -2,7 +2,7 @@
 
 原稿（文書・ノート・資料）から、図と字幕と読み上げで解説する動画を Remotion で作るプロジェクト。動画 1 本が 1 つのコンポジションで、字幕・読み上げ・図の部品・スクリプトはすべての動画で共通に使う。
 
-Claude Code の explainer-video プラグイン（`/explainer-video:making-video`）の雛形から作った。見た目の決まりは [DESIGN.md](DESIGN.md)、Claude Code への指示は [CLAUDE.md](CLAUDE.md) にある。
+Claude Code の docreel プラグイン（`/docreel:making-video`）の雛形から作った。見た目の決まりは [DESIGN.md](DESIGN.md)、Claude Code への指示は [CLAUDE.md](CLAUDE.md) にある。
 
 | 動画 | コンポジション | 原稿 | 長さ |
 | --- | --- | --- | --- |

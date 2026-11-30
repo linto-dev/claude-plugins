@@ -61,7 +61,7 @@ npm run voice -- <slug>
 
 ### 4. 読みを点検させる
 
-Skill ツールで `explainer-video:reviewing-readings` を呼ぶ。引数は slug だけにし、自分の見立ては添えない（点検する人が先入観なしに読むため）。返ってくるのは、読み違えた語の表。
+Skill ツールで `docreel:reviewing-readings` を呼ぶ。引数は slug だけにし、自分の見立ては添えない（点検する人が先入観なしに読むため）。返ってくるのは、読み違えた語の表。
 
 返ってきた表を `out/voice-review-<slug>.md` にそのまま書く。5 で直したら、各行の末尾に扱い（直した方法か、直さない理由）を書き足す。続きをする別の会話がこれを読む。
 

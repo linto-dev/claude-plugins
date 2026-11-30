@@ -23,7 +23,8 @@ import { cn } from "@/lib/utils";
 
 /** 図を置く区画（左右 96px・上は見出しの下、下は字幕の上）。値は src/lib/config.ts の AREAS */
 export const CONTENT = AREAS.content;
-const CAPTION_TOP = 840;
+/** 字幕の 1 行目の上端（字幕の区画の上端に引く区切り線の 21px 下） */
+const CAPTION_TOP = AREAS.caption.top + 21;
 
 export type SceneFrameProps = {
   chapter: string;
@@ -149,9 +150,15 @@ const CaptionText: React.FC<{ text: string }> = ({ text }) => (
   </>
 );
 
-/** 長い字幕は 1 段小さくする（2〜3 行に収める） */
+/** 半角の文字（ASCII・改行しない空白・半角カナ） */
+const HALF_WIDTH = /[\u0020-\u007e\u00a0\uff61-\uff9f]/;
+/** 字幕の長さ。全角を 1 字、半角を 0.5 字と数える（Netflix の日本語字幕と同じ数え方） */
+const captionLength = (t: string) =>
+  Array.from(t).reduce((n, c) => n + (HALF_WIDTH.test(c) ? 0.5 : 1), 0);
+/** text-3xl（45px）で 2 行に収まる長さ。これより長い字幕は 1 段小さくする（text-2xl で 3 行まで） */
+const CAPTION_FIT = 70;
 const captionSize = (t: string) =>
-  Array.from(t).length > 80 ? "text-2xl" : "text-3xl";
+  captionLength(t) > CAPTION_FIT ? "text-2xl" : "text-3xl";
 
 /** 下部の字幕。ステップが変わると前の文が消え、次の文が少し遅れて出る */
 const Caption: React.FC<{ steps: readonly TimedStep[] }> = ({ steps }) => {
@@ -175,7 +182,12 @@ const Caption: React.FC<{ steps: readonly TimedStep[] }> = ({ steps }) => {
     <>
       <Separator
         className="absolute"
-        style={{ left: 108, right: 108, top: CAPTION_TOP - 21, width: "auto" }}
+        style={{
+          left: 108,
+          right: 108,
+          top: AREAS.caption.top,
+          width: "auto",
+        }}
       />
       {prev && outP > 0 ? (
         <div

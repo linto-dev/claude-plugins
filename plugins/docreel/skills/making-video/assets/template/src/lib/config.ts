@@ -11,8 +11,9 @@ export const FPS = 30;
  */
 export const AREAS = {
   head: { top: 54, bottom: 177, left: 96, right: 1824 },
-  content: { top: 177, bottom: 807, left: 96, right: 1824 },
-  caption: { top: 819, bottom: 1026, left: 108, right: 1812 },
+  content: { top: 177, bottom: 831, left: 96, right: 1824 },
+  // 字幕は上端の区切り線の 21px 下から。下端は、長い字幕（text-2xl で 3 行）がタイトルセーフに収まる位置
+  caption: { top: 843, bottom: 1026, left: 108, right: 1812 },
   safe: { top: 54, bottom: 1026, left: 96, right: 1824 },
 } as const;
 export type AreaName = keyof typeof AREAS;

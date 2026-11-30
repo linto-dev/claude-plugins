@@ -1,7 +1,7 @@
 {
   "name": "explainer-videos",
   "version": "1.0.0",
-  "description": "原稿から作る解説動画（explainer-video プラグインの雛形）",
+  "description": "原稿から作る解説動画（docreel プラグインの雛形）",
   "repository": {},
   "license": "UNLICENSED",
   "engines": {

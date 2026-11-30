@@ -1,5 +1,5 @@
 // シーン。型（@/parts/templates）に収まるものは型を使い、収まらないものは SceneFrame の中に図を直接書く（what）。
-// 座標は 1920×1080。図は CONTENT（上 177・下 807・左右 96）の中に置く。
+// 座標は 1920×1080。図は CONTENT（上 177・下 831・左右 96）の中に置く。
 import type React from "react";
 import { useSteps } from "@/lib/anim";
 import { CONTENT, SceneFrame } from "@/parts/frame";
@@ -22,7 +22,7 @@ import { VOICE_CREDIT } from "./voice";
 const Title: React.FC = () => (
   <TitleScene
     frame={kit.frameOf("title")}
-    kicker="explainer-video の見本"
+    kicker="docreel の見本"
     title={VIDEO.title}
     subtitle={VIDEO.subtitle}
     source={VIDEO.source}
