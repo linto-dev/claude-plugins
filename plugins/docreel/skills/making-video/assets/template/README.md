@@ -33,7 +33,7 @@ npm run lint                            # Biome・型（tsc）・knip を検査
 
 - 見た目は画像で確かめず、`npm run check-layout` が各ステップの配置を DOM で測って確かめる（区画の外・文字の切れ・箱からのはみ出し・文字どうしの重なり・線や箱の縁にかかる文字・21px 未満の文字・字体の読み込み・仮のシーン）。指摘があれば終了コード 1 で、全部の指摘は `out/layout-<slug>.json`。`--save` を付けると、指摘のあったフレームを `out/layout/<slug>/` に残す
 - 意図して重ねる飾り（取り消し線など）は、要素に `LAYOUT_IGNORE`（`src/lib/layout.ts`）を付けて検査から外す
-- `npm run render` は `out/<slug>.mp4`（書き出したまま）・`out/<slug>-master.mp4`（公開用。統合ラウドネス -15 LUFS・トゥルーピーク -1.5 dBTP 以下）・`out/<slug>-description.txt`（概要欄）を作る。40 分の動画で 15 分ほど（並列数は `src/lib/config.ts` の `RENDER_CONCURRENCY`）
+- `npm run render` は `out/<slug>.mp4`（公開用。統合ラウドネス -15 LUFS・トゥルーピーク -1.5 dBTP 以下）と `out/<slug>-description.txt`（概要欄）を作る。書き出したままの動画（`out/<slug>.render.mp4`）は、音量の仕上げが済むと消える。40 分の動画で 15 分ほど（並列数は `src/lib/config.ts` の `RENDER_CONCURRENCY`）
 - プロジェクトのパスに `:` があると、npm が `node_modules/.bin` を PATH に足せず、`npm run lint`・`npm run check`・`npx` が動かない。`./node_modules/.bin/biome check .` のように直に呼ぶ（`node scripts/*.ts` を呼ぶ npm run はそのまま動く）
 
 ## 読み上げ（VOICEVOX）

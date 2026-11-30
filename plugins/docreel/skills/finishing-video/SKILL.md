@@ -40,19 +40,19 @@ mkdir -p out && npm run render -- <slug> > out/render-<slug>.log 2>&1
 ```
 
 - Bash の run_in_background で動かし、終わりの知らせを待つ。待つ間に同じプロジェクトで重い処理（配置の検査・別の書き出し）を動かさない
-- `npm run render` は、書き出し（`out/<slug>.mp4`）→ 音量の仕上げ（`out/<slug>-master.mp4`）→ 概要欄（`out/<slug>-description.txt`）を順に行う。進み具合は 10% ごとに 1 行だけログに出る
+- `npm run render` は、書き出し（`out/<slug>.render.mp4`）→ 音量の仕上げ（`out/<slug>.mp4`）→ 概要欄（`out/<slug>-description.txt`）を順に行う。書き出したままの `out/<slug>.render.mp4` は、音量の仕上げが済むと消える（残っていれば、仕上げで止まった）。進み具合は 10% ごとに 1 行だけログに出る
 - 失敗したら `out/render-<slug>.log` の最後を読み、原因（読み込めない音声・字体・メモリ）を直してから、もう一度書き出す。並列数は `src/lib/config.ts` の `RENDER_CONCURRENCY`（メモリが足りないときは下げる）
 
 ### 3. 書き出したものを確かめる
 
 画像は書き出さない（見た目は 1 の配置の検査で確かめてある）。
 
-- 長さと大きさ: `ffprobe -v error -show_entries format=duration:stream=width,height -of default=nw=1 out/<slug>-master.mp4`。1920×1080 で、長さが STORYBOARD.md の長さと 1 秒以内で合う
+- 長さと大きさ: `ffprobe -v error -show_entries format=duration:stream=width,height -of default=nw=1 out/<slug>.mp4`。1920×1080 で、長さが STORYBOARD.md の長さと 1 秒以内で合う
 - 音量: ログの最後の `I:`（統合ラウドネス）が -15.0 LUFS 前後、`Peak:` が -1.5 dBFS 以下
 - 音声の頭: 最初の無音が終わる時刻（`silence_end`）が 0.5〜1.5 秒あたりにある（表紙で題が出そろってから話し始める）。0 秒なら頭が切れている
 
   ```bash
-  ffmpeg -hide_banner -i out/<slug>-master.mp4 -af silencedetect=n=-40dB:d=0.3 -f null - 2>&1 | grep -m1 silence_end
+  ffmpeg -hide_banner -i out/<slug>.mp4 -af silencedetect=n=-40dB:d=0.3 -f null - 2>&1 | grep -m1 silence_end
   ```
 
 - 概要欄: `out/<slug>-description.txt` のチャプターが 0:00 から始まり、3 つ以上ある。出典と「VOICEVOX:話者名」が入っている
@@ -61,6 +61,6 @@ mkdir -p out && npm run render -- <slug> > out/render-<slug>.log 2>&1
 
 - プロジェクトの README.md の動画の表に、この動画の行（題・コンポジション・原稿・長さ）を足す。ほかの会話も同じ表を触ることがあるので、直前に読み直して自分の行だけを足す
 - 次を示して終える
-  - 公開用の MP4（`out/<slug>-master.mp4`）と概要欄のファイルのパス、長さ、音量、書き出しにかかった時間（ログの最後）
+  - 公開用の MP4（`out/<slug>.mp4`）と概要欄のファイルのパス、長さ、音量、書き出しにかかった時間（ログの最後）
   - チャプターの一覧
   - 公開するときに要ること: 概要欄の「VOICEVOX:話者名」と出典の表記（ファイルに入っている）、話者ごとの利用規約、第三者の著作物の使用条件

@@ -14,6 +14,7 @@ export type IssueKind =
   | "overlap"
   | "line"
   | "edge"
+  | "corner"
   | "small"
   | "font"
   | "placeholder";
@@ -25,6 +26,7 @@ export const ISSUE_LABEL: Record<IssueKind, string> = {
   overlap: "文字どうしが重なる",
   line: "線が文字にかかる",
   edge: "文字が箱の縁にかかる",
+  corner: "枠の角に中の地が重なる",
   small: "文字が小さい（21px 未満）",
   font: "字体が読み込まれていない",
   placeholder: "仮のシーン（作成中）",
@@ -388,6 +390,99 @@ export const measureLayout = (root: Element, width: number): LayoutIssue[] => {
     boxes.push({ el, b, thin: Math.min(w, h) <= 8, dashed, name });
     if (!inside(b, area, OUT_TOL))
       add({ kind: "outside", text: name, rect: rectOf(b) });
+  }
+
+  // 角丸の枠の角に、中の要素の四角い地が重なる（見出しの行の地などが、枠の角の線を覆って欠けて見える）。
+  // 中身を overflow で切る枠（角丸の内側で切れる）と、中の要素も同じだけ角を丸めたものは除く
+  const radiusOf = (
+    el: Element,
+    v: string,
+    h: string,
+    w: number,
+    ht: number,
+  ) => {
+    const raw = style(el).getPropertyValue(`border-${v}-${h}-radius`);
+    const n = Number.parseFloat(raw);
+    if (!Number.isFinite(n) || n <= 0) return 0;
+    const r = raw.trim().endsWith("%") ? (n / 100) * Math.min(w, ht) : n;
+    return Math.min(r, w / 2, ht / 2);
+  };
+  const clips = (el: Element) => {
+    const s = style(el);
+    return s.overflowX !== "visible" || s.overflowY !== "visible";
+  };
+  const sideShown = (el: Element, side: string) => {
+    const s = style(el);
+    return (
+      Number.parseFloat(s.getPropertyValue(`border-${side}-width`)) >= 1 &&
+      s.getPropertyValue(`border-${side}-style`) !== "none" &&
+      alphaOf(s.getPropertyValue(`border-${side}-color`)) >= 0.1
+    );
+  };
+  const CORNERS = [
+    ["top", "left", 1, 1],
+    ["top", "right", -1, 1],
+    ["bottom", "left", 1, -1],
+    ["bottom", "right", -1, -1],
+  ] as const;
+  for (const el of Array.from(root.querySelectorAll("[data-layout-area] *"))) {
+    if (el instanceof SVGElement || ignored(el) || clips(el)) continue;
+    if (opacity(el) < VISIBLE || !areaOf(el)) continue;
+    const b = toBox(el.getBoundingClientRect());
+    const w = b.right - b.left;
+    const ht = b.bottom - b.top;
+    if (w < 4 || ht < 4) continue;
+    const s = style(el);
+    for (const [v, h, dx, dy] of CORNERS) {
+      if (!sideShown(el, v) && !sideShown(el, h)) continue;
+      const r = radiusOf(el, v, h, w, ht);
+      const bw = (side: string) =>
+        Number.parseFloat(s.getPropertyValue(`border-${side}-width`)) || 0;
+      // 枠の内側の角の丸み。これが小さければ、四角い地が重なっても目立たない
+      const inner = Math.min(r - bw(h), r - bw(v));
+      if (inner < 2) continue;
+      // 枠の内側の角（中の要素の地が四角いまま届くと、ここが枠の線に重なる）
+      const px = (dx > 0 ? b.left : b.right) + dx * (bw(h) + 1);
+      const py = (dy > 0 ? b.top : b.bottom) + dy * (bw(v) + 1);
+      for (const d of Array.from(el.querySelectorAll("*"))) {
+        if (d instanceof SVGElement || ignored(d) || opacity(d) < VISIBLE)
+          continue;
+        if (alphaOf(style(d).backgroundColor) < 0.1) continue;
+        const db = toBox(d.getBoundingClientRect());
+        if (!(px > db.left && px < db.right && py > db.top && py < db.bottom))
+          continue;
+        const dw = db.right - db.left;
+        const dh = db.bottom - db.top;
+        if (radiusOf(d, v, h, dw, dh) >= inner - 1) continue;
+        // 間に、角丸で中身を切る要素があれば重ならない
+        let cut = false;
+        for (let a = d.parentElement; a && a !== el; a = a.parentElement) {
+          const ab = toBox(a.getBoundingClientRect());
+          if (
+            clips(a) &&
+            radiusOf(a, v, h, ab.right - ab.left, ab.bottom - ab.top) >=
+              inner - 1
+          ) {
+            cut = true;
+            break;
+          }
+        }
+        if (cut) continue;
+        const words = snippet(el.textContent, 12);
+        add({
+          kind: "corner",
+          text: words ? `箱「${words}」` : "箱",
+          other: `${v === "top" ? "上" : "下"}${h === "left" ? "左" : "右"}の角`,
+          rect: rectOf({
+            left: dx > 0 ? b.left : b.right - r,
+            top: dy > 0 ? b.top : b.bottom - r,
+            right: dx > 0 ? b.left + r : b.right,
+            bottom: dy > 0 ? b.top + r : b.bottom,
+          }),
+        });
+        break;
+      }
+    }
   }
 
   /** 文字の下に不透明な地がある（ラベルの地が、後ろの線を隠している） */

@@ -4,7 +4,7 @@
 
 雛形のプロジェクトが付いています。字幕と読み上げの長さから各場面の尺を決める仕組み、全シーン共通の枠（見出し・字幕・読み上げ）、シーンの型（表紙・目次・要点・問い・考え方・まとめ・参考資料）、配置の検査・絵コンテ・チャプター・音量の仕上げのスクリプトが入っています。見た目は shadcn/ui の Vega（Base UI）・Neutral、アイコンは Hugeicons、Tailwind CSS v4 です。
 
-見た目は静止画を書き出して目で見る代わりに、配置の検査（`npm run check-layout`）が各ステップの DOM を測って確かめます（はみ出し・文字の切れ・重なり・線や箱にかかる文字・小さい文字・字体・仮のシーン）。80 シーンの動画で 10 秒ほどです。Remotion Studio は使わず、最後に公開用の MP4 まで書き出します。
+見た目は静止画を書き出して目で見る代わりに、配置の検査（`npm run check-layout`）が各ステップの DOM を測って確かめます（はみ出し・文字の切れ・重なり・線や箱にかかる文字・角丸の枠の角に重なる地・小さい文字・字体・仮のシーン）。80 シーンの動画で 10 秒ほどです。Remotion Studio は使わず、最後に公開用の MP4 まで書き出します。
 
 ## 流れ
 
@@ -61,7 +61,7 @@ Claude Code の会話で次を打ちます。
 2. `/docreel:making-video <原稿のパス>` を打つ。プロジェクトが無ければ、置き場所を聞かれ、雛形から作られる（`npm install` と公式のスキルの導入で数分かかる）
 3. 動画の形を聞かれるので答える。台本ができたら、絵コンテ（`src/videos/<slug>/STORYBOARD.md`）を読んで了承する
 4. 読み上げ・シーン・配置の検査・書き出しが進む（40 分の動画の書き出しで 15 分ほど）
-5. 公開用の `out/<slug>-master.mp4` と、概要欄に貼る `out/<slug>-description.txt` ができる
+5. 公開用の `out/<slug>.mp4` と、概要欄に貼る `out/<slug>-description.txt` ができる
 
 雛形だけが欲しいときは、プラグインの場所で `node skills/making-video/scripts/create-project.mjs <作る場所>` を実行します。
 
@@ -74,4 +74,4 @@ Claude Code の会話で次を打ちます。
 
 ## English
 
-A Claude Code plugin that turns a Japanese source document (notes, articles, study guides, internal docs) into a narrated explainer video with Remotion: planning and script, VOICEVOX narration with one independent reading check, scenes and redrawn diagrams verified by an automated DOM layout check (overflow, clipping, overlaps, text on lines, small text, font loading) instead of still-frame review, and rendering with loudness normalization (-15 LUFS) and YouTube chapters. It ships a project template (shadcn/ui Vega on Base UI, Neutral theme, Hugeicons, Tailwind CSS v4) and follows Remotion's official Agent Skills, except that script-driven timing is kept programmatic, the type scale is tuned for dense diagrams, and Remotion Studio is not used (the workflow always renders the final MP4). Start with `/docreel:making-video <source>`.
+A Claude Code plugin that turns a Japanese source document (notes, articles, study guides, internal docs) into a narrated explainer video with Remotion: planning and script, VOICEVOX narration with one independent reading check, scenes and redrawn diagrams verified by an automated DOM layout check (overflow, clipping, overlaps, text on lines, fills covering rounded border corners, small text, font loading) instead of still-frame review, and rendering with loudness normalization (-15 LUFS) and YouTube chapters. It ships a project template (shadcn/ui Vega on Base UI, Neutral theme, Hugeicons, Tailwind CSS v4) and follows Remotion's official Agent Skills, except that script-driven timing is kept programmatic, the type scale is tuned for dense diagrams, and Remotion Studio is not used (the workflow always renders the final MP4). Start with `/docreel:making-video <source>`.

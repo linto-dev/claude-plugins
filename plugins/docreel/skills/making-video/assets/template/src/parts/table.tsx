@@ -58,75 +58,76 @@ export const DataTable: React.FC<{
   );
   return (
     <div className={className} style={{ width, ...style }}>
-      <Table
-        className={cn(
-          "border-separate border-spacing-0 rounded-md border-3 border-figure-ink",
-          TEXT_SIZE[size],
-        )}
-      >
-        {widths ? (
-          <colgroup>
-            {widths.map((w, i) => (
-              <col key={i} style={{ width: w }} />
-            ))}
-          </colgroup>
-        ) : null}
-        <TableHeader>
-          <TableRow>
-            {head.map((h) => (
-              <TableHead
-                key={h}
-                className="h-auto border-b-3 border-figure-ink bg-muted px-4 py-2 text-foreground"
-              >
-                {h}
-              </TableHead>
-            ))}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.map((row, r) => {
-            // まだ出ていない行（show が 0）は描かない。高さを取ると、外枠の中が空いて見える
-            if (show && (show[r] ?? 0) <= 0) return null;
-            const f = focus[r] ?? 0;
-            const s = strike[r] ?? 0;
-            return (
-              <TableRow
-                key={r}
-                className="border-0"
-                style={{
-                  opacity: show ? (show[r] ?? 0) : 1,
-                  background: mixColor(tint, f),
-                  // 薄くするのは文字の色だけ（opacity で薄くすると 4.5:1 を下回る）
-                  color: mixColor(
-                    "var(--muted-foreground)",
-                    dim * (1 - f),
-                    "var(--foreground)",
-                  ),
-                }}
-              >
-                {row.map((cell, c) => (
-                  <TableCell
-                    key={c}
-                    className={cn(
-                      "relative px-4 py-2 leading-snug break-phrase whitespace-normal",
-                      r < lastShown && "border-b border-figure-gray",
-                    )}
-                  >
-                    <Rich text={cell} />
-                    {s > 0 ? (
-                      <span
-                        {...LAYOUT_IGNORE}
-                        className="absolute top-1/2 left-0 h-0.5 bg-foreground"
-                        style={{ width: `${s * 100}%` }}
-                      />
-                    ) : null}
-                  </TableCell>
-                ))}
-              </TableRow>
-            );
-          })}
-        </TableBody>
-      </Table>
+      {/* 外枠は表を包む箱に付け、overflow-hidden でセルの地を角丸の内側で切る。
+          表（table）に角丸の枠を付けると、見出しや強調した行の四角い地が、枠の角の線に重なる */}
+      <div className="overflow-hidden rounded-md border-3 border-figure-ink">
+        <Table
+          className={cn("border-separate border-spacing-0", TEXT_SIZE[size])}
+        >
+          {widths ? (
+            <colgroup>
+              {widths.map((w, i) => (
+                <col key={i} style={{ width: w }} />
+              ))}
+            </colgroup>
+          ) : null}
+          <TableHeader>
+            <TableRow>
+              {head.map((h) => (
+                <TableHead
+                  key={h}
+                  className="h-auto border-b-3 border-figure-ink bg-muted px-4 py-2 text-foreground"
+                >
+                  {h}
+                </TableHead>
+              ))}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((row, r) => {
+              // まだ出ていない行（show が 0）は描かない。高さを取ると、外枠の中が空いて見える
+              if (show && (show[r] ?? 0) <= 0) return null;
+              const f = focus[r] ?? 0;
+              const s = strike[r] ?? 0;
+              return (
+                <TableRow
+                  key={r}
+                  className="border-0"
+                  style={{
+                    opacity: show ? (show[r] ?? 0) : 1,
+                    background: mixColor(tint, f),
+                    // 薄くするのは文字の色だけ（opacity で薄くすると 4.5:1 を下回る）
+                    color: mixColor(
+                      "var(--muted-foreground)",
+                      dim * (1 - f),
+                      "var(--foreground)",
+                    ),
+                  }}
+                >
+                  {row.map((cell, c) => (
+                    <TableCell
+                      key={c}
+                      className={cn(
+                        "relative px-4 py-2 leading-snug break-phrase whitespace-normal",
+                        r < lastShown && "border-b border-figure-gray",
+                      )}
+                    >
+                      <Rich text={cell} />
+                      {s > 0 ? (
+                        <span
+                          {...LAYOUT_IGNORE}
+                          className="absolute top-1/2 left-0 h-0.5 bg-foreground"
+                          style={{ width: `${s * 100}%` }}
+                        />
+                      ) : null}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </div>
       {caption ? (
         <div className="mt-2 text-center text-base font-bold">{caption}</div>
       ) : null}
