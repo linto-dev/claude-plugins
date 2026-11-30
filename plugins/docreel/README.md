@@ -1,4 +1,4 @@
-# explainer-video
+# docreel
 
 原稿（Markdown の解説・学習ノート・技術記事・社内資料・書籍の要約など）から、図と字幕と読み上げで解説する動画を、Claude Code と [Remotion](https://www.remotion.dev/) で作るプラグインです。企画と台本、VOICEVOX の読み上げと読みの点検、シーンと図、配置の検査、書き出しと音量の仕上げ、YouTube の概要欄までを、工程ごとのスキルで進めます。動画は日本語です。
 
@@ -9,7 +9,7 @@
 ## 流れ
 
 ```txt
-/explainer-video:making-video <原稿のパス>    入口。プロジェクトを雛形から作り、次の工程を順に呼ぶ
+/docreel:making-video <原稿のパス>    入口。プロジェクトを雛形から作り、次の工程を順に呼ぶ
   planning-video       原稿を読み、動画の形・長さ・範囲を利用者と決め、計画（plan.ts）と台本（script.ts）を書く
   narrating-video      VOICEVOX で読み上げを作り、読みを 1 回点検して直す
     reviewing-readings   読みの点検（会話を引き継がないフォーク）
@@ -19,12 +19,12 @@
 
 | スキル | 呼び方 | 役目 |
 | --- | --- | --- |
-| `making-video` | `/explainer-video:making-video <原稿>` | 全体の入口。作りかけの動画の続きもここから |
-| `planning-video` | 入口が呼ぶ・`/explainer-video:planning-video <原稿>` | 企画と台本 |
-| `narrating-video` | 入口が呼ぶ・`/explainer-video:narrating-video <slug>` | 読み上げと読みの直し |
+| `making-video` | `/docreel:making-video <原稿>` | 全体の入口。作りかけの動画の続きもここから |
+| `planning-video` | 入口が呼ぶ・`/docreel:planning-video <原稿>` | 企画と台本 |
+| `narrating-video` | 入口が呼ぶ・`/docreel:narrating-video <slug>` | 読み上げと読みの直し |
 | `reviewing-readings` | 読み上げのスキルが呼ぶ（`/` のメニューには出ない） | 読みの点検 |
-| `building-scenes` | 入口が呼ぶ・`/explainer-video:building-scenes <slug>` | シーンと図・配置の検査 |
-| `finishing-video` | 入口が呼ぶ・`/explainer-video:finishing-video <slug>` | 書き出しと仕上げ |
+| `building-scenes` | 入口が呼ぶ・`/docreel:building-scenes <slug>` | シーンと図・配置の検査 |
+| `finishing-video` | 入口が呼ぶ・`/docreel:finishing-video <slug>` | 書き出しと仕上げ |
 
 動画の形（1 本かシリーズか、網羅か要点か、長さ、話者）は、企画の工程で AskUserQuestion で聞いて決め、`plan.ts` の冒頭に「決めたこと」として残します。別の会話で続きをするときも、それを読んで聞き直しません。
 
@@ -50,13 +50,15 @@ Claude Code の会話で次を打ちます。
 
 ```txt
 /plugin marketplace add linto-dev/claude-plugins
-/plugin install explainer-video@linto-dev
+/plugin install docreel@linto-dev
 ```
+
+0.2.0 までの名前は `explainer-video` でした。入れていた場合は `/plugin uninstall explainer-video@linto-dev` で外してから入れ直してください。前の名前のときに作ったプロジェクトは、`making-video` が CLAUDE.md・README.md の旧名を直します。
 
 ## 使い方
 
 1. 原稿のあるフォルダ（か、動画のプロジェクトを置きたいフォルダ）で Claude Code を開く
-2. `/explainer-video:making-video <原稿のパス>` を打つ。プロジェクトが無ければ、置き場所を聞かれ、雛形から作られる（`npm install` と公式のスキルの導入で数分かかる）
+2. `/docreel:making-video <原稿のパス>` を打つ。プロジェクトが無ければ、置き場所を聞かれ、雛形から作られる（`npm install` と公式のスキルの導入で数分かかる）
 3. 動画の形を聞かれるので答える。台本ができたら、絵コンテ（`src/videos/<slug>/STORYBOARD.md`）を読んで了承する
 4. 読み上げ・シーン・配置の検査・書き出しが進む（40 分の動画の書き出しで 15 分ほど）
 5. 公開用の `out/<slug>-master.mp4` と、概要欄に貼る `out/<slug>-description.txt` ができる
@@ -72,4 +74,4 @@ Claude Code の会話で次を打ちます。
 
 ## English
 
-A Claude Code plugin that turns a Japanese source document (notes, articles, study guides, internal docs) into a narrated explainer video with Remotion: planning and script, VOICEVOX narration with one independent reading check, scenes and redrawn diagrams verified by an automated DOM layout check (overflow, clipping, overlaps, text on lines, small text, font loading) instead of still-frame review, and rendering with loudness normalization (-15 LUFS) and YouTube chapters. It ships a project template (shadcn/ui Vega on Base UI, Neutral theme, Hugeicons, Tailwind CSS v4) and follows Remotion's official Agent Skills, except that script-driven timing is kept programmatic, the type scale is tuned for dense diagrams, and Remotion Studio is not used (the workflow always renders the final MP4). Start with `/explainer-video:making-video <source>`.
+A Claude Code plugin that turns a Japanese source document (notes, articles, study guides, internal docs) into a narrated explainer video with Remotion: planning and script, VOICEVOX narration with one independent reading check, scenes and redrawn diagrams verified by an automated DOM layout check (overflow, clipping, overlaps, text on lines, small text, font loading) instead of still-frame review, and rendering with loudness normalization (-15 LUFS) and YouTube chapters. It ships a project template (shadcn/ui Vega on Base UI, Neutral theme, Hugeicons, Tailwind CSS v4) and follows Remotion's official Agent Skills, except that script-driven timing is kept programmatic, the type scale is tuned for dense diagrams, and Remotion Studio is not used (the workflow always renders the final MP4). Start with `/docreel:making-video <source>`.

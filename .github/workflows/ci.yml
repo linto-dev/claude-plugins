@@ -45,15 +45,15 @@ jobs:
         run: |
           npx -y @anthropic-ai/claude-code@2.1.322 plugin validate .
           npx -y @anthropic-ai/claude-code@2.1.322 plugin validate plugins/shipstack
-          npx -y @anthropic-ai/claude-code@2.1.322 plugin validate plugins/explainer-video
+          npx -y @anthropic-ai/claude-code@2.1.322 plugin validate plugins/docreel
 
-  explainer-video-template:
-    # explainer-video の雛形のプロジェクトが、入れたままの状態で型・lint・未使用の検査を通るか。
+  docreel-template:
+    # docreel の雛形のプロジェクトが、入れたままの状態で型・lint・未使用の検査を通るか。
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: plugins/explainer-video/skills/making-video/assets/template
+        working-directory: plugins/docreel/skills/making-video/assets/template
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

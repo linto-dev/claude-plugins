@@ -22,7 +22,7 @@ import { VOICE_CREDIT } from "./voice";
 const Title: React.FC = () => (
   <TitleScene
     frame={kit.frameOf("title")}
-    kicker="explainer-video の見本"
+    kicker="docreel の見本"
     title={VIDEO.title}
     subtitle={VIDEO.subtitle}
     source={VIDEO.source}

@@ -6,7 +6,7 @@ export const VIDEO = {
   slug: "sample",
   title: "ハッシュ値で改ざんに気付く",
   subtitle: "ダウンロードしたファイルを確かめる仕組み",
-  source: "解説：explainer-video の見本（原稿なし）",
+  source: "解説：docreel の見本（原稿なし）",
   origin: "（見本のため原稿なし）",
   stages: ["問い", "考え方", "まとめ"],
 } as const satisfies VideoMeta;
