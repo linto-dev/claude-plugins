@@ -10,7 +10,7 @@
 | --- | --- |
 | `bin/shipstack` | 指揮役と、決定論的な操作のサブコマンド（下の表） |
 | `scripts/guard.py` | ワーカーのスキルの「守ること」を止める PreToolUse フック |
-| `scripts/guard.sh` | フックの入口。python3 が無いときは git・gh・wrangler だけを止める |
+| `scripts/guard.sh` | フックの入口。python3 が無いときは git・gh とクラウドの CLI（wrangler・gcloud・bq・gsutil）だけを止める |
 | `tests/test_shipstack.py` | 試験。`tests/fakes/` の偽の `gh` と `claude` で、指揮役を最後まで回す |
 
 プラグインの `bin/` は、プラグインが有効な会話で Bash ツールの PATH に入ります（[公式の説明](https://code.claude.com/docs/en/plugins-reference)）。このためスキルは `shipstack <サブコマンド>` と裸のコマンドで呼び、`allowed-tools` も `Bash(shipstack check-plan *)` と書けます。2026-11-25 に 2.1.331 で、`claude -p --plugin-dir` で読んだプラグインの `bin/` が、本体の会話とフォークしたスキル（`context: fork`）の両方の PATH に入り、`allowed-tools` の事前の許可も効くことを確かめました。`bin/` のあるプラグインは claude.ai と Cowork には入りません（shipstack は Claude Code の CLI 向け）。
@@ -30,11 +30,12 @@
 3. 次のことを繰り返す
    1. git・機能の PR から状態を読み、`next` と同じ規則で次に行うことを 1 つ決める
    2. 機能ブランチが origin に無ければ、`origin/main` から作って push する
-   3. 手元を機能ブランチの最新にする（未コミットの変更や、push していないコミットがあれば触らずに止まる。途中で切れたワーカーの続きなら、その変更はそのワーカーのものなので止まらない）
-   4. ワーカーを `claude -p` で起動する（`--permission-mode auto --permission-prompts none`。人に聞く道具は外れる。`--plugin-dir` でこのプラグインを読ませる。`--effort` で手順ごとのエフォートを渡す（[下](#エフォート)）。`--settings` で決まりのフック（`guard.sh`）と、起動の確かめのフック、`ultracode` と `disableAllHooks` の値、計画に「許可するコマンドのルール」があればそれ（[下](#許可するコマンドのルール)）を渡す。環境変数 `CLAUDE_CODE_RETRY_WATCHDOG=1` を付ける（[下](#途中で切れたとき)）。プロンプトの `/<スキル> <対象>` は標準入力で渡す）。ワーカーの発言の 1 行目、権限で拒否された操作、API の再試行を待っていることを流す
-   5. ワーカーが思った設定で始まったかを、モデルを呼ぶ前に確かめる。合わなければワーカーを止め、理由を示して止まる（[下](#起動の確かめ)）
-   6. ワーカーが結果ファイルを書かずに終わったら、途中で切れたとみなし、同じ会話を続きから再開する（[下](#途中で切れたとき)）
-   7. `verify` と同じ確かめ（結果ファイル、コミット、PR の進捗、手元）をする。CI を待つのは仕上げの後だけ（[下](#ci-を待たない)）。合わなければ、通知して止まる
+   3. 計画の「クラウドの CLI」があれば、ログインを確かめる。切れていれば通知してログインのコマンドを示し、ログインできるまで待つ（[下](#クラウドの-cli-とログイン)）
+   4. 手元を機能ブランチの最新にする（未コミットの変更や、push していないコミットがあれば触らずに止まる。途中で切れたワーカーの続きなら、その変更はそのワーカーのものなので止まらない）
+   5. ワーカーを `claude -p` で起動する（`--permission-mode auto --permission-prompts none`。人に聞く道具は外れる。`--plugin-dir` でこのプラグインを読ませる。`--effort` で手順ごとのエフォートを渡す（[下](#エフォート)）。`--settings` で決まりのフック（`guard.sh`）と、起動の確かめのフック、`ultracode` と `disableAllHooks` の値、計画に「許可するコマンドのルール」があればそれ（[下](#許可するコマンドのルール)）、クラウドを読むだけにする auto mode の分類器への設定（`autoMode`。[下](#クラウドの-cli-とログイン)）を渡す。環境変数 `CLAUDE_CODE_RETRY_WATCHDOG=1` を付ける（[下](#途中で切れたとき)）。プロンプトの `/<スキル> <対象>` は標準入力で渡す）。ワーカーの発言の 1 行目、権限で拒否された操作、API の再試行を待っていることを流す
+   6. ワーカーが思った設定で始まったかを、モデルを呼ぶ前に確かめる。合わなければワーカーを止め、理由を示して止まる（[下](#起動の確かめ)）
+   7. ワーカーが結果ファイルを書かずに終わったら、途中で切れたとみなし、同じ会話を続きから再開する（[下](#途中で切れたとき)）。結果ファイルが `--status login`（クラウドの CLI がログインを求めた）なら、ログインを待ってから同じ会話を続きから再開する
+   8. `verify` と同じ確かめ（結果ファイル、コミット、PR の進捗、手元）をする。CI を待つのは仕上げの後だけ（[下](#ci-を待たない)）。合わなければ、通知して止まる
 4. 仕上げまで済んだら、仕上げのワーカーが残した「マージの前・後」の手順を示して終える。マージはしない（計画の README に `{{E2E}}` があれば、仕上げのワーカーが最後の push に E2E を流し、変わった記録を読んでからコミットしている）
 
 止まったら、理由と、ワーカーの会話を開くコマンド（`claude -r <ID>`。`CLAUDE_CONFIG_DIR` で `~/.claude` 以外のアカウントを指定して動かしたときは、頭にその指定が付く）を出します。会話は設定のフォルダごとに保存されるので、ID ではほかのアカウントから開けません（記録ファイルのパスを `-r` に渡せば開ける）。直してから同じコマンドを打ち直すと、状態から続きを決め直します。同じ手順が 2 回続けてうまくいかなかったら、`--retry` を付けない限り 3 回目は起動しません（途中で切れただけの記録と、起動の確かめで止めた記録は数えない）。動きの記録は `.runs/history.jsonl` に 1 行ずつ残ります（渡したエフォートは `effort` に残る。権限で拒否された操作は `denials` に、理由と一緒に残る。動かした設定のフォルダは `config_dir`、API の再試行の回数は `api_retries`、途中で切れたものは `interrupted`、続きから再開した回数は `resumes`、起動の確かめで止めたものは `launch` に残る）。
@@ -48,6 +49,7 @@
 | `CLAUDE_CODE_EFFORT_LEVEL` | — | Claude Code の環境変数。付けて打つと、どのワーカーも手順ごとのエフォートではなくこの値で動く（[下](#エフォート)） |
 | `SHIPSTACK_NOTIFY` | `1` | `0` で macOS の通知を出さない |
 | `SHIPSTACK_RESUME_PAUSE` | `60` | 途中で切れたワーカーを自動で再開する前に置く秒数 |
+| `SHIPSTACK_LOGIN_POLL` | `30` | クラウドの CLI のログインを待つ間に、確かめ直す秒数（端末なら Enter ですぐ確かめ直す） |
 | `SHIPSTACK_GUARD` | `scripts/guard.sh` | `--settings` で渡す決まりのフックのコマンド（試験で、呼ばれたことを記録する包みに差し替える） |
 | `CLAUDE_CODE_RETRY_WATCHDOG` | `1` | 指揮役がワーカーに付ける。`0` を付けて打つと、ワーカーは既定の 10 回で再試行をやめる |
 | `SHIPSTACK_REPO` | — | git と gh を動かすリポジトリ。run がワーカーに渡すので、ワーカーが計画のディレクトリに cd しても動く |
@@ -129,6 +131,22 @@
 - 注意: `*` を含むルールは、`$(…)` やバッククォートで埋め込んだコマンドまで分類器を通さずに通すことがある（`gh pr edit $(<任意のコマンド>) --add-label preview` がルールで通った）。公式の例（`Bash(npm run *)` など）も同じ性質を持つ。ルールは計画に要る最小限にし、`Bash(echo *)` のような、何にでも付けられるコマンドのルールは書かない
 - 手で 1 つずつ進めるときは、同じ JSON を `claude --settings '…'` で渡すか、リポジトリの `.claude/settings.local.json` の `permissions.allow` に書く
 
+### クラウドの CLI とログイン
+
+ワーカーはクラウドを読むだけにします。作る・変える・消す・デプロイするのは人と GitHub Actions（main へのマージ）です。そのうえで、ワーカーがログ・設定・データを読めるように、計画の README の「プロンプトに入れる値」に、読むクラウドの CLI とアカウントを書きます（任意。無いか「なし」なら、ログインを確かめない）。
+
+```md
+| `{{クラウドの CLI}}` | `wrangler --profile work`、`gcloud --configuration default` |
+```
+
+- 書けるのは `wrangler`（`--profile`）と `gcloud`（`--configuration`・`--account`・`--project`）。アカウントを選ぶフラグだけを、1 つずつコードの書式で書く（`check-plan` が確かめる）
+- **ログインを確かめる**: 指揮役は各ワーカーを起動する前に、`wrangler auth token --profile <名前>`（プロファイルが無ければ `wrangler whoami --json`）と `gcloud auth print-access-token` の終了コードで確かめる。標準出力（トークン）は捨てる。`wrangler whoami` は `--profile` を受け付けず、今有効なプロファイルしか見ない。`gcloud` は、切れたログインを非対話では更新できず、`Reauthentication failed. cannot prompt during non-interactive execution` で終わる（2026-12-01 に wrangler 4.107.0・Google Cloud SDK 589.0.0 で確かめた）
+- **切れていたら**: 通知して、ログインのコマンド（`wrangler auth create <名前>`、`wrangler login`、`gcloud auth login`）を示し、`SHIPSTACK_LOGIN_POLL` 秒ごとに確かめ直して待つ。別の端末でログインすれば、そのまま続く（端末なら Enter ですぐ確かめ直す。30 分ごとに通知し直す）。ワーカーはブラウザでの承認ができないので、ログインは人がする。`--dry-run` は、切れていることを示すだけで待たない
+- **ワーカーの途中で切れたら**: ワーカーは結果ファイルを `--status login` で書いて終える。指揮役は結果ファイルを消し（失敗としては数えない）、ログインを待ってから同じ会話を続きから再開する。計画に書いていない CLI のログインで、確かめ方が無いときは、端末なら Enter を待ち、端末でなければ止まる（打ち直すと続きから再開する）
+- `shipstack login-check <計画のディレクトリ>` で、同じ確かめを JSON で出す。計画のスキルは書き終えたときに確かめ、切れていれば利用者にログインを頼む
+- **読むだけにする**: 決まりのフック（`guard.py`）が、wrangler・gcloud・bq・gsutil を読む形だけ通す（[下](#guardpy-が止めるもの)）。auto mode の分類器にも、`--settings` の `autoMode` の `hard_deny` で同じ決まりを渡し、package.json のスクリプト・IaC（alchemy など）・API への直接の呼び出しを通す書き込みを止める。`{{クラウドの CLI}}` のアカウントは、`environment` と `allow` で「読むのは作業の一部」と伝える（既定の分類器は、作業フォルダとリポジトリの remote だけを信頼する）。分類器は `.claude/settings.json` の `autoMode` を読まないが、`--settings` のものは読む（[公式の説明](https://code.claude.com/docs/en/auto-mode-config)。2026-12-01 に 2.1.333 で、`claude --settings '{"autoMode": …}' auto-mode config` に出ることを確かめた）
+- クラウドに書く作業（プレビューへの試験データの投入、資源の作成など）は、計画の「開始前に人がすること」か、機能の PR の「マージの前に行う確認」に回す
+
 ### 次に行うことの決め方（next）
 
 上から順に見て、最初に当たったものを行います。
@@ -160,7 +178,8 @@
 | `pr-finalize <計画のディレクトリ> <本文のファイル>` | 置き換える場所が残っていないこと、節、写した完了の条件、チェックボックスの置き場所を確かめ、タイトルを「PR のタイトル」にして（`WIP:` が外れる）本文と一緒に書く |
 | `ci <計画のディレクトリ>` | CI が終わるまで待つ（最長 540 秒）。`pass`・`fail`・`pending`（時間切れ。呼び直す）・`none`（機能の PR が無いか、チェックが現れない）。落ちたチェックには、ログを読むための `run_id` が付く |
 | `previous <計画のディレクトリ> <作業名>` | フェーズのワーカーが push の前に呼ぶ。`ci` と同じく前の push の CI を待ち、`previous` に 1 つ前のフェーズの作業名・計画書・`post_push`（計画書の「push の後の確認」と、そのフェーズが結果ファイルの `post_push` に書いた、push の後にしか確かめられなかった完了の条件。前の版のワーカーがコミットで「（push の後に確かめる）」とした条件も読む）を付けて出す。最初のフェーズでは `previous` が null |
-| `result <計画のディレクトリ> --name … --skill … --status …` | 結果ファイルを `.runs/<名前>.json` に書く。`--previous-ci` は、フェーズが push の前に確かめた前の push の CI（指揮役が終わった手順の行に出す）、`--ci` は仕上げが待った CI。`--post-push`（フェーズ: push の後にしか確かめられなかった完了の条件。次のフェーズと仕上げが読む）、`--manual-step`（人が手で行う確認）、`--not-kept`（決定と学びの記録が残さなかった決定。コミットしないときも PR に写す）は繰り返せる |
+| `result <計画のディレクトリ> --name … --skill … --status …` | 結果ファイルを `.runs/<名前>.json` に書く。`--previous-ci` は、フェーズが push の前に確かめた前の push の CI（指揮役が終わった手順の行に出す）、`--ci` は仕上げが待った CI。`--post-push`（フェーズ: push の後にしか確かめられなかった完了の条件。次のフェーズと仕上げが読む）、`--manual-step`（人が手で行う確認）、`--not-kept`（決定と学びの記録が残さなかった決定。コミットしないときも PR に写す）は繰り返せる。`--status login` は、クラウドの CLI がログインを求めたとき（`--stopped-reason` に CLI とエラーの 1 行。指揮役がログインを待ってから、同じ会話の続きから再開する） |
+| `login-check <計画のディレクトリ>` | 計画の「クラウドの CLI」にログインできているかを確かめる。`clis` に CLI ごとの `ok`・`error`・`login`（人が打つログインのコマンド）を出す。1 つでも切れていれば終了コード 1（[上](#クラウドの-cli-とログイン)） |
 | `stops <計画のディレクトリ>` | `.runs/history.jsonl` のうち、うまくいかなかった記録を出す（決定と学びの記録が、繰り返した問題を見つけるのに使う） |
 | `session <計画のディレクトリ> <requirements・plan> <会話の ID>` | 要件定義と計画のスキルが、自分の会話の ID（スキルの `${CLAUDE_SESSION_ID}`）を `.runs/sessions.jsonl` に書く（同じものは 1 回だけ） |
 | `usage <計画のディレクトリ> [--json]` | 計画の会話ごとの時間・モデル・エフォート・トークン・推定費用を集め、`.runs/usage/<会話の ID>.json` に写してから、手順ごとと合計を出す（[下](#使った時間とトークンusage)） |
@@ -195,11 +214,22 @@
 
 | 役目 | 使うスキル | 止めるもの（全員に共通のものに加えて） |
 | --- | --- | --- |
-| すべて | — | force push、main への push とコミット、origin に無いブランチの push、ブランチやタグを消す・送る push、push 済みのコミットの amend と reset、`reset --hard`、rebase、pull、ブランチとタグの作成と削除、worktree の作成と削除、`git clean -f`、`gh pr merge`・`close`、PR の向き先の変更、書き込む `gh api`、`gh workflow run`、秘密の値の書き込み（`gh secret`・`gh variable` の set と delete、wrangler の `secret put`・`delete`・`bulk`、`versions secret`、`secrets-store` の作成・更新・削除、`--secrets-file`） |
+| すべて | — | クラウドへの書き込み・ログイン・資格情報を出す操作（下）、force push、main への push とコミット、origin に無いブランチの push、ブランチやタグを消す・送る push、push 済みのコミットの amend と reset、`reset --hard`、rebase、pull、ブランチとタグの作成と削除、worktree の作成と削除、`git clean -f`、`gh pr merge`・`close`、PR の向き先の変更、書き込む `gh api`、`gh workflow run`、秘密の値の書き込み（`gh secret`・`gh variable` の set と delete、wrangler の `secret put`・`delete`・`bulk`、`versions secret`、`secrets-store` の作成・更新・削除、`--secrets-file`） |
 | `implement` | implementing-plan-phase | merge |
 | `merge-main` | merging-main-into-feature | `origin/<既定のブランチ>` 以外の merge、PR の作成 |
 | `decisions` | recording-plan-decisions | merge、PR の作成 |
 | `finalize` | finalizing-feature-pr | merge、PR の作成（タイトルの `WIP:` を外せるのはこの役目だけ） |
+
+クラウドの CLI は、どの役目でも読む形だけを通します（ワーカーはクラウドを読むだけ。[上](#クラウドの-cli-とログイン)）。
+
+| CLI | 通すもの | 止めるもの |
+| --- | --- | --- |
+| wrangler（`npx`・`pnpm exec` などの前置きも読む） | 一覧・詳細・ログ（`list`・`info`・`get`・`view`・`status`・`tail`・`whoami` など）、`d1 execute` の `--command` が SELECT だけのもの、手元のエミュレーター（`dev`・`types`・`build`、`--local` を明示した `d1 execute`・`d1 migrations apply`・`kv`・`r2 object` の書き込み）、`deploy --dry-run` | デプロイ、`--remote` と `--preview` への書き込みとマイグレーション、資源の作成・変更・削除、`dev --remote`、イメージの push、ログイン（`login`・`auth create` など）、`auth token`、読む形と分からないもの |
+| gcloud | `list`・`describe`・`read`（`logging read` など）・`tail`・`get-iam-policy`・`get-value`・`ls`・`cat` など | `deploy`・`create`・`update`・`delete`・`set`・`cp`・`ssh`・`submit` など、ログイン、`print-access-token`・`secrets versions access`、読む形と分からないもの |
+| bq | `ls`・`show`・`head`、SELECT だけの `bq query` | 結果を表に書く `bq query`、`rm`・`load`・`mk` など |
+| gsutil | `ls`・`cat`・`du`・`stat`、設定の `get`・`list` | `cp`・`rm`・`mv`、設定の書き込み |
+
+SQL は、文字列とコメントを除いてから、書き込みの語（INSERT・UPDATE・DELETE・CREATE・DROP など。直後に「(」が来る関数の呼び出しは除く）が無く、どの文も SELECT・WITH・EXPLAIN・値を変えない PRAGMA で始まるときだけ読むだけとみなします。wrangler 4 の `--local` と `--remote` の既定は版で変わりうるので、手元への書き込みは `--local` を明示したときだけ通します。
 
 コマンドは bash と同じ区切りで読み、bash が動かすものはすべて同じ決まりで読みます。
 

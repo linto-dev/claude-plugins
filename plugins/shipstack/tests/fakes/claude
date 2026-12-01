@@ -9,6 +9,8 @@ FAKE_CLAUDE_HANG にワーカーの名前を入れると、そのワーカーは
 FAKE_CLAUDE_UNREADABLE にワーカーの名前を入れると、そのワーカーは最初の 1 回だけ、手元を変えたところで <ログ>.unreadable に自分の PID を
 書き、指揮役の読めない行（オブジェクトでない JSON）を流して止まったままになる。
 FAKE_CLAUDE_RETRY に回数を入れると、始めにその回数だけ API の再試行の記録を流す。
+FAKE_CLAUDE_LOGIN にフェーズの作業名を入れると、そのフェーズは最初の 1 回だけ、手元を変えたところで、クラウドの CLI が
+ログインを求めたとして結果ファイルを --status login で書いて終わる。
 FAKE_CLAUDE_TRANSCRIPTS があれば、本物と同じ場所（$CLAUDE_CONFIG_DIR/projects/<作業フォルダ>/<会話の ID>.jsonl）に、起動 1 回につき発言 1 件（入力 1,000・出力 100 トークン、エフォート xhigh）の会話の記録を書き足す。
 --resume で起動されたら、再開のプロンプトに引いた最初の指示（「/<スキル> <対象>」）のワーカーとして続ける。
 
@@ -157,6 +159,11 @@ if skill == "implementing-plan-phase":
     if os.environ.get("FAKE_CLAUDE_STOP") == name:
         say("止まります")
         result(plan_dir, name, "stopped")
+    elif os.environ.get("FAKE_CLAUDE_LOGIN") == name and calls_for(f"{name}.login") == 1:
+        Path(f"{name}.txt").write_text(name)
+        say("gcloud がログインを求めたので止まります")
+        pp("result", plan_dir, "--name", name, "--skill", skill, "--status", "login", "--summary", "実装の途中",
+           "--stopped-reason", "gcloud: Reauthentication failed. cannot prompt during non-interactive execution.")
     else:
         Path(f"{name}.txt").write_text(name)
         interrupted(name)
