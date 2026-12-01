@@ -25,6 +25,7 @@ allowed-tools: Bash(shipstack check-requirements *), Bash(shipstack session *)
 - 利用者への問いは、報告の後を除いてすべて AskUserQuestion で行い、文章で聞いて答えを待たない。文章で聞くとそこでターンが終わり、frontmatter の `effort`（high）と `allowed-tools` が外れて、残りの手順が会話の水準で動く
 - どう作るか（技術の選択、テーブルや API の形、ファイルの置き場所）は決めず、出てきたら「計画に任せること」に書く。ただし、利用者が決める見た目、操作の作法、文言は、製品の判断としてここで決める
 - git の操作はしない。リポジトリのファイルも変えない。試作と使い捨てのスクリプトは、計画のディレクトリの `.scratch/` に置く
+- 今のデータや設定をクラウドの CLI（wrangler・gcloud など）で読むときは、読むだけにする。CLI がログインを求めたら（`Not logged in`、`Reauthentication failed` など）、AskUserQuestion でログインを頼み、ログインすると答えたら、ログインのコマンド（`gcloud auth login`、`wrangler auth create <プロファイル>`、`wrangler login` など）を Bash で前景で実行する（timeout は 600000。ブラウザが開き、利用者が承認すると終わる）。Bash で動かせなかったときは、報告で `! <ログインのコマンド>` を打つよう伝える
 
 ## 手順
 

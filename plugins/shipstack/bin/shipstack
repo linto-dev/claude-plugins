@@ -17,6 +17,7 @@
   ci                 機能の PR の CI が終わるまで待ち、pass・fail・pending・none のどれかを返す
   previous           フェーズのワーカーが push の前に、前の push の CI を待ち、1 つ前のフェーズの「push の後の確認」を出す
   result             ワーカーの結果ファイル（.runs/<名前>.json）を書く
+  login-check        計画の「クラウドの CLI」（wrangler・gcloud）にログインできているかを確かめる（切れていれば、ログインのコマンドを出す）
   stops              うまくいかなかったワーカーの記録（.runs/history.jsonl）を集める
   session            要件定義と計画のスキルが、自分の会話の ID を .runs/sessions.jsonl に書く
   usage              計画の会話ごとの時間・モデル・エフォート・トークンを集め（.runs/usage/ に写す）、手順ごとに出す
@@ -35,6 +36,7 @@ import hashlib
 import json
 import os
 import re
+import select
 import shlex
 import shutil
 import subprocess
@@ -134,6 +136,27 @@ RESUME_PROMPT = """（指揮役より）この会話の前の実行は、途中�
 - 始める前の確認（shipstack preflight）はやり直さない（未コミットの変更があるので止まる）
 - まず git status と git log -1 で手元を確かめ、済んだ手順は繰り返さない
 - 切れたときに動いていたコマンド（テストや検査）は、もう一度実行して結果を確かめる"""
+# ワーカーが結果ファイルを --status login で書いて終えたとき（クラウドの CLI がログインを求めた）。指揮役が人にログインを求め、
+# 済んだら同じ会話を続きから再開する。
+LOGIN_RESUME_PROMPT = """（指揮役より）クラウドの CLI のログインを、人が済ませました。最初の指示「{prompt}」のスキルの手順を、ログインが要るとして止まったところから最後（結果ファイルを書いて報告する）まで進めてください。
+- ログインが要るとして書いた結果ファイルは、指揮役が消した
+- 始める前の確認（shipstack preflight）はやり直さない（未コミットの変更があるので止まる）
+- まず git status と git log -1 で手元を確かめ、済んだ手順は繰り返さない
+- ログインを求めたコマンドを、もう一度実行して確かめる。まだログインを求めたら、もう一度 --status login で結果ファイルを書いて終える"""
+# クラウドの CLI のログインの確かめ。人が別の端末でログインするのを、この間隔で確かめ直して待つ（端末なら Enter ですぐ確かめる）。
+LOGIN_POLL_SECONDS = 30
+LOGIN_CHECK_TIMEOUT = 60
+LOGIN_RENOTIFY_SECONDS = 1800
+# ワーカーはクラウドを読むだけにする。決まりのフック（guard.py）は、直接打った wrangler・gcloud・bq・gsutil を読む形だけ通す。
+# auto mode の分類器には同じ決まりを hard_deny で渡し、package.json のスクリプト・IaC・API への直接の呼び出しを受け持たせる。
+# 分類器はプロジェクトの .claude/settings.json の autoMode を読まないが、--settings のものは読む（2026-12-01 に 2.1.333 で
+# claude --settings '{"autoMode": …}' auto-mode config に出ることを確かめた。https://code.claude.com/docs/en/auto-mode-config ）。
+CLOUD_HARD_DENY = ("ワーカーはクラウドを読むだけにする。Cloudflare・Google Cloud・AWS などのクラウドのリソース（Workers・D1・KV・R2・"
+                   "Queues・Cloud Run・Cloud SQL・Cloud Storage・BigQuery・IAM・秘密の値・DNS など）を作る・変える・消す・"
+                   "デプロイする操作は、本番でもプレビューでも開発の環境でもしない。CLI で直接打つものも、package.json の"
+                   "スクリプト・IaC（alchemy・terraform など）・API への直接の呼び出しを通すものも同じ。手元のエミュレーター"
+                   "（wrangler dev、--local のデータ）、git の push と GitHub の PR の操作（PR のラベルで GitHub Actions がプレビューに"
+                   "デプロイするものを含む）、テストや E2E がアプリを通してプレビューに送る要求は、この決まりの外")
 
 
 class Failure(Exception):
@@ -282,6 +305,10 @@ def read_lines(path: Path) -> list[str]:
 # 「プロンプトに入れる値」の任意の欄。run がワーカーに --settings の許可ルールとして渡す。auto mode の分類器は、
 # 計画に文章で書いた「許可するコマンド」を利用者の許可として読まないため（2026-11-05 に確かめた）。
 ALLOW_RULES = "許可するコマンドのルール"
+# 「プロンプトに入れる値」の任意の欄。ワーカーが読むクラウドの CLI と、アカウントを選ぶフラグ（`wrangler --profile work`、
+# `gcloud --configuration default` など）。指揮役は各ワーカーの前にログインを確かめ、切れていれば人に求めて待つ。
+CLOUD_KEY = "クラウドの CLI"
+CLOUD_CLI_FLAGS = {"wrangler": ("--profile",), "gcloud": ("--configuration", "--account", "--project")}
 # 要件定義書。要件定義のスキル（defining-requirements）が計画のディレクトリに書き、計画のスキルが読む。計画書ではない。
 REQUIREMENTS_FILE = "requirements.md"
 NOT_PHASE_FILES = ("README.md", REQUIREMENTS_FILE)
@@ -299,6 +326,31 @@ def narrow_rule(rule: str) -> bool:
         # `*` はサブコマンドの後に置く（`Bash(gh *)` は gh pr merge まで通す）。`*` が無ければ 1 つのコマンドそのもの。
         return bool(content.split()) and ("*" not in content or len(content.split("*", 1)[0].split()) >= 2)
     return content.strip() not in ("*", "**")
+
+
+def parse_cloud_cli(spec: str) -> dict:
+    """「クラウドの CLI」の 1 つ（`wrangler --profile work` など）を、CLI とアカウントを選ぶフラグに分ける。"""
+    try:
+        words = shlex.split(spec)
+    except ValueError:
+        words = []
+    cli = words[0] if words else ""
+    if cli not in CLOUD_CLI_FLAGS:
+        raise Failure(f"「{CLOUD_KEY}」の {spec} は、{' か '.join(CLOUD_CLI_FLAGS)} で始めます")
+    flags: dict[str, str] = {}
+    rest, i = words[1:], 0
+    while i < len(rest):
+        name, eq, value = rest[i].partition("=")
+        if name not in CLOUD_CLI_FLAGS[cli]:
+            raise Failure(f"「{CLOUD_KEY}」の {spec}: {cli} に書けるのは、アカウントを選ぶフラグ（{'・'.join(CLOUD_CLI_FLAGS[cli])}）だけです")
+        if not eq:
+            i += 1
+            value = rest[i] if i < len(rest) else ""
+        if not value or value.startswith("-"):
+            raise Failure(f"「{CLOUD_KEY}」の {spec}: {name} の値がありません")
+        flags[name] = value
+        i += 1
+    return {"cli": cli, "spec": spec, "flags": flags}
 
 
 class Plan:
@@ -343,6 +395,19 @@ class Plan:
                           + "。1 つのコマンドに絞り、`*` はサブコマンドの後に置きます（例: `Bash(gh pr edit * --add-label preview)`）",
                           broad=broad)
         return rules
+
+    @property
+    def cloud_clis(self) -> list[dict]:
+        """「クラウドの CLI」の欄にある CLI（1 つずつコードの書式で書く）。欄が無いか「なし」なら空。"""
+        raw = (self.values.get(CLOUD_KEY) or "").strip()
+        if not raw:
+            return []
+        # 値が 1 つのコードの書式だけなら、表を読むときに外側の ` が外れている。
+        specs = [s.strip() for s in re.findall(r"`([^`]+)`", raw) if s.strip()] or [raw]
+        if specs == [raw] and not raw.isascii():
+            raise Failure(f"「{CLOUD_KEY}」は、CLI とアカウントを選ぶフラグを 1 つずつコードの書式で書きます"
+                          "（例: `wrangler --profile work`、`gcloud --configuration default`）")
+        return [parse_cloud_cli(spec) for spec in specs]
 
     def require(self, *keys: str) -> None:
         missing = [k for k in keys if k not in self.values]
@@ -474,7 +539,8 @@ SECURITY_LEVEL = re.compile(r"段階[^\n]*?(?<![A-Za-z])[ABC](?![A-Za-z])")
 # Claude がコマンドやブラウザでできる作業の目印。「開始前に人がすること」に書くと、人が要らない作業を待つ。
 CLAUDE_CAN_DO = re.compile(r"ラベル|(?<![A-Za-z])gh(?![A-Za-z])|試験データ|テストデータ|シード|seed|設定ファイル")
 # ただし、資格情報の入力が要る作業は人にしかできない（gh auth login など）。
-HUMAN_ONLY = re.compile(r"ログイン|auth login|資格情報|秘密の値|パスワード")
+# クラウドに書く作業も、ワーカーはクラウドを読むだけなので人の作業。
+HUMAN_ONLY = re.compile(r"ログイン|auth login|資格情報|秘密の値|パスワード|クラウド|--remote")
 TEMPLATE_FIELD = re.compile(r"\{\{[^{}]+\}\}")
 
 
@@ -518,12 +584,17 @@ def check_values(plan: Plan, problems: list[str], warnings: list[str]) -> None:
     branch = plan.values.get("機能ブランチ")
     if name and branch and branch != f"feature/{name}":
         warnings.append(f"{where}: 「機能ブランチ」は feature/{name} にします（今は {branch}）")
-    reads = ([lambda: plan.pr_title] if "PR のタイトル" in plan.values else []) + [lambda: plan.allow_rules]
+    reads = ([lambda: plan.pr_title] if "PR のタイトル" in plan.values else []) + [lambda: plan.allow_rules,
+                                                                                   lambda: plan.cloud_clis]
     for read in reads:
         try:
             read()
         except Failure as error:
             problems.append(f"{where}: {error}")
+    if CLOUD_KEY not in plan.values:
+        # 前に書いた計画を動かせるように、problems にしない（無ければ、ログインを確かめない）。
+        warnings.append(f"{where}: 「{CLOUD_KEY}」の欄がありません。指揮役はクラウドの CLI のログインを確かめません"
+                        "（ワーカーがクラウドを読まないなら「なし」と書く）")
     if E2E_KEY not in plan.values:
         warnings.append(f"{where}: 「{E2E_KEY}」の欄がありません。仕上げのワーカーは E2E を流しません（E2E が無いリポジトリなら「なし」と書く）")
     if plan.values.get("許可するコマンド") and not plan.values.get(ALLOW_RULES):
@@ -704,7 +775,7 @@ def check_plan(plan: Plan) -> dict:
     check_decisions(plan, warnings, assumptions)
     check_pr_body(plan, names, problems, warnings)
     check_requirements_coverage(plan, problems, warnings)
-    known = {*VALUE_KEYS, ALLOW_RULES, *plan.values}
+    known = {*VALUE_KEYS, ALLOW_RULES, CLOUD_KEY, *plan.values}
     check_words(plan.readme, plan.lines, section_lines(plan.lines, "プロンプトに入れる値"), known, warnings)
     for name in names:
         for path in files.get(name, [])[:1]:
@@ -965,6 +1036,9 @@ def verify_step(plan: Plan, step: dict, since: float | None = None, ci_timeout: 
                 "problems": [f"ワーカーが結果ファイル（.runs/{name}.json）を書いていません"]}
     if result.get("status") == "stopped":
         return {"ok": False, "stopped": True, "result": result, "problems": [result.get("stopped_reason") or "理由の書かれていない停止"]}
+    if result.get("status") == "login":
+        return {"ok": False, "stopped": False, "login": True, "result": result,
+                "problems": [f"ログインが要ります: {result.get('stopped_reason') or '理由の書かれていない停止'}"]}
     state = collect_state(plan)
     problems = worktree_problems(plan)
     pr = state["pr"]
@@ -1334,6 +1408,8 @@ def cmd_result(args) -> dict:
         raise Failure(f"名前は英小文字・数字・ハイフンだけにします: {args.name}")
     if args.status == "stopped" and not args.stopped_reason:
         raise Failure("status が stopped のときは --stopped-reason に、止めた理由と人に決めてほしいことを書きます")
+    if args.status == "login" and not args.stopped_reason:
+        raise Failure("status が login のときは --stopped-reason に、ログインを求めた CLI とエラーの 1 行を書きます")
     data = {
         "name": args.name,
         "skill": args.skill,
@@ -1775,11 +1851,147 @@ def recent_failures(history: list[dict], name: str) -> int:
     """続けてうまくいかなかった回数。途中で切れただけの記録（interrupted）と、起動の確かめで止めた記録（launch）は、
     ワーカーの失敗ではないので数えない。"""
     count = 0
-    for entry in reversed([h for h in history if h.get("name") == name and not h.get("interrupted") and not h.get("launch")]):
+    for entry in reversed([h for h in history if h.get("name") == name and not h.get("interrupted") and not h.get("launch")
+                           and not h.get("login")]):
         if entry.get("ok"):
             break
         count += 1
     return count
+
+
+# ---------------------------------------------------------------- クラウドの CLI のログイン
+
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def cloud_binary(cli: str, root: str | None) -> str | None:
+    """CLI の実行ファイル。wrangler は、PATH に無ければリポジトリの node_modules のものを使う（ログインはどちらも同じ場所に残る）。"""
+    found = shutil.which(cli)
+    if found:
+        return found
+    local = Path(root) / "node_modules" / ".bin" / cli if root else None
+    return str(local) if local and local.exists() else None
+
+
+def login_command(cloud: dict) -> str:
+    """人が打つログインのコマンド。wrangler の名前付きのプロファイルは wrangler auth create <名前> でログインし直す
+    （wrangler login は --profile を受け付けない。2026-12-01 に 4.107.0 で確かめた）。"""
+    flags = cloud["flags"]
+    if cloud["cli"] == "wrangler":
+        return f"wrangler auth create {shlex.quote(flags['--profile'])}" if "--profile" in flags else "wrangler login"
+    command = ["gcloud", "auth", "login"] + ([flags["--account"]] if "--account" in flags else [])
+    return shlex.join(command + (["--configuration", flags["--configuration"]] if "--configuration" in flags else []))
+
+
+def login_check_argv(cloud: dict, binary: str) -> list[str]:
+    """ログインできているかを、終了コードで確かめるコマンド（標準出力は捨てる。トークンを画面にも記録にも出さない）。
+    - wrangler whoami は --profile を受け付けず、今有効なプロファイルだけを見る。名前付きのプロファイルは auth token --profile で
+      確かめる（ログインできていれば 0、無いプロファイルや切れたログインは 1。2026-12-01 に 4.107.0 で確かめた）
+    - gcloud は、切れたログインを非対話では更新できず、終了コード 1 で「Reauthentication failed. cannot prompt during
+      non-interactive execution」を出す（2026-12-01 に 589.0.0 で確かめた）"""
+    flags = cloud["flags"]
+    if cloud["cli"] == "wrangler":
+        if "--profile" in flags:
+            return [binary, "auth", "token", "--profile", flags["--profile"]]
+        return [binary, "whoami", "--json"]  # --json は、ログインしていなければ 0 以外で終わる（wrangler whoami --help）
+    argv = [binary, "auth", "print-access-token"]
+    for flag in ("--configuration", "--account"):
+        if flag in flags:
+            argv += [flag, flags[flag]]
+    return argv
+
+
+def login_state(cloud: dict, root: str | None) -> dict:
+    out = {"cli": cloud["cli"], "spec": cloud["spec"], "login": login_command(cloud)}
+    binary = cloud_binary(cloud["cli"], root)
+    if not binary:
+        return {**out, "ok": False, "missing": True, "error": f"{cloud['cli']} が見つかりません（入れてから打ち直す）"}
+    env = {**os.environ, "CLOUDSDK_CORE_DISABLE_PROMPTS": "1"}
+    try:
+        proc = subprocess.run(login_check_argv(cloud, binary), cwd=root, env=env, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=LOGIN_CHECK_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return {**out, "ok": False, "error": f"{LOGIN_CHECK_TIMEOUT} 秒で答えがありませんでした"}
+    if proc.returncode == 0:
+        return {**out, "ok": True}
+    lines = [line for line in (ANSI.sub("", raw).strip() for raw in proc.stderr.splitlines())
+             if line and not line.startswith(("⛅", "─", "🪵"))]
+    error = next((line for line in lines if re.search(r"error|login|auth|expired|credential|not ", line, re.IGNORECASE)),
+                 lines[0] if lines else f"終了コード {proc.returncode}")
+    return {**out, "ok": False, "error": error[:200]}
+
+
+def failed_logins(clouds: list[dict], root: str | None) -> list[dict]:
+    return [state for state in (login_state(cloud, root) for cloud in clouds) if not state["ok"]]
+
+
+def login_poll() -> float:
+    return float(os.environ.get("SHIPSTACK_LOGIN_POLL", LOGIN_POLL_SECONDS))
+
+
+def wait_or_enter(seconds: float) -> None:
+    """seconds だけ待つ。端末なら、Enter で早めに戻る。"""
+    if sys.stdin.isatty():
+        ready, _, _ = select.select([sys.stdin], [], [], seconds)
+        if ready:
+            sys.stdin.readline()
+    else:
+        time.sleep(seconds)
+
+
+def ensure_logins(plan: Plan, root: str, dry_run: bool = False) -> None:
+    """計画の「クラウドの CLI」にログインできているかを確かめる。切れていれば、通知してログインのコマンドを示し、
+    ログインできるまで待つ（ワーカーはブラウザでのログインができない）。"""
+    clouds = plan.cloud_clis
+    failed = failed_logins(clouds, root)
+    if not failed:
+        return
+    missing = [s for s in failed if s.get("missing")]
+    if missing:
+        raise Stop("ワーカーが読むクラウドの CLI が見つかりません: " + "、".join(s["error"] for s in missing))
+    if dry_run:
+        say("クラウドの CLI のログインが切れています（dry-run なので待ちません。本番では、ここでログインを求めて待ちます）:")
+    else:
+        say("■ クラウドの CLI にログインできていません。別の端末で次を打ってください。ログインできたら自動で続けます"
+            "（Enter ですぐ確かめ直す。Ctrl+C で止める）:")
+    for state in failed:
+        print(f"  - {state['spec']}: {state['error']}\n      {state['login']}", flush=True)
+    if dry_run:
+        return
+    notify(f"{plan.name}: {'・'.join(dict.fromkeys(s['cli'] for s in failed))} のログインが要ります")
+    notified = time.time()
+    while failed:
+        wait_or_enter(login_poll())
+        specs = {s["spec"] for s in failed}
+        failed = failed_logins([c for c in clouds if c["spec"] in specs], root)
+        if failed and time.time() - notified >= LOGIN_RENOTIFY_SECONDS:
+            notify(f"{plan.name}: まだ {'・'.join(dict.fromkeys(s['cli'] for s in failed))} のログインを待っています")
+            notified = time.time()
+    say("✓ クラウドの CLI のログインを確かめました。続けます")
+
+
+def auto_mode(plan: Plan) -> dict:
+    """ワーカーの auto mode の分類器に渡す設定。クラウドは読むだけ（hard_deny）。「クラウドの CLI」があれば、そのアカウントを
+    作業の一部として読んでよいと伝える（既定の分類器は、作業フォルダとリポジトリの remote だけを信頼する）。"""
+    mode: dict = {"hard_deny": ["$defaults", CLOUD_HARD_DENY]}
+    clouds = plan.cloud_clis
+    if clouds:
+        listed = "、".join(f"`{c['spec']}`" for c in clouds)
+        mode["environment"] = ["$defaults", f"クラウドの CLI の {listed} は、この計画のリポジトリが使うアカウント。ワーカーがここを"
+                                            "読むのは作業の一部"]
+        mode["allow"] = ["$defaults", f"{listed} でクラウドを読む操作（一覧・詳細・ログ・設定の表示、データベースへの SELECT だけの"
+                                      "問い合わせ）は、本番のものでも許す。資格情報（アクセストークン・秘密の値の中身）を出す操作は除く"]
+    return mode
+
+
+def cmd_login_check(args) -> dict:
+    plan = Plan(args.plan_dir)
+    try:
+        root = repo_root()
+    except Failure:
+        root = os.getcwd()  # 要件定義と計画のスキルは、リポジトリの外で呼ばれることもある
+    states = [login_state(cloud, root) for cloud in plan.cloud_clis]
+    return {"ok": all(s["ok"] for s in states), "clis": states}
 
 
 # ---------------------------------------------------------------- 途中で切れたワーカー
@@ -1869,6 +2081,8 @@ def claude_command(plan: Plan, step: dict, session_id: str, resume_from: str | N
     # dynamic workflow を組む。disableAllHooks が付いていると、決まりのフックが止まる。
     settings["ultracode"] = False
     settings["disableAllHooks"] = False
+    # クラウドは読むだけ。auto mode の分類器に、止める操作（hard_deny）と、読んでよいアカウント（environment・allow）を渡す。
+    settings["autoMode"] = auto_mode(plan)
     cmd += ["--settings", json.dumps(settings, ensure_ascii=False)]
     # --add-dir は値をいくつでも取るので最後に置き、プロンプトは標準入力で渡す。
     return cmd + ["--add-dir", str(plan.dir)]
@@ -1913,12 +2127,17 @@ def dispatch(plan: Plan, step: dict, root: str, resume: dict | None = None) -> d
         transcript = transcript_of(session_id, resume.get("config_dir"))
         account = str(transcript.parents[2]) if transcript else str(config_dir())
         cmd = claude_command(plan, step, session_id, str(transcript) if transcript else session_id)
-        prompt = RESUME_PROMPT.format(reason=resume.get("reason") or "理由は記録されていません", prompt=step["prompt"])
+        if resume.get("login"):
+            prompt = LOGIN_RESUME_PROMPT.format(prompt=step["prompt"])
+        else:
+            prompt = RESUME_PROMPT.format(reason=resume.get("reason") or "理由は記録されていません", prompt=step["prompt"])
         resumes = int(resume.get("resumes") or 0) + 1
         started = float(resume["started"])
         # 再開した会話の total_cost_usd は、前の実行の分も含んだ会話の合計（公式の説明と、2026-11-07 の e2e で確かめた）。
         spent_before = float(resume.get("cost_total") or 0)
-        say(f"↻ {step['name']}（{step['skill']}）の会話を続きから再開します（{resumes} 回目）。会話: {resume_command(session_id, account)}")
+        why = "ログインが済んだので、" if resume.get("login") else ""
+        say(f"↻ {why}{step['name']}（{step['skill']}）の会話を続きから再開します（{resumes} 回目）。"
+            f"会話: {resume_command(session_id, account)}")
     else:
         session_id = str(uuid.uuid4())
         account = str(config_dir())
@@ -2096,6 +2315,8 @@ def cmd_run(args) -> int:
             say(f"計画の形の注意が {len(checked['warnings'])} 件あります（shipstack check-plan で見る）")
         if plan.allow_rules:
             say("ワーカーに渡す許可ルール: " + "、".join(plan.allow_rules))
+        if plan.cloud_clis:
+            say("ワーカーが読むクラウドの CLI（書き込みは止める）: " + "、".join(c["spec"] for c in plan.cloud_clis))
         if effort_override():
             say(f"環境変数 CLAUDE_CODE_EFFORT_LEVEL（{effort_override()}）が付いているので、どのワーカーもフェーズ表と手順ごとの"
                 "エフォートではなく、この値で動きます")
@@ -2145,6 +2366,7 @@ def cmd_run(args) -> int:
                     raise Stop(f"{step['name']} が {failures} 回続けてうまくいきませんでした。前提（計画書・手元）を見直してから、"
                                "--retry を付けて打ち直します（記録: shipstack stops）")
             if args.dry_run:
+                ensure_logins(plan, root, dry_run=True)
                 if active:
                     say(f"次: 途中で切れた {step['name']}（{step['skill']}）の会話を続きから再開")
                     where = transcript_of(active["session_id"], active.get("config_dir"))
@@ -2162,6 +2384,8 @@ def cmd_run(args) -> int:
                            "api_retries": 0, "is_error": False, "result_text": "", "cost_usd": None, "cost_total": None,
                            "permission_denials": 0, "denials": []}
             else:
+                # ワーカーはブラウザでのログインができないので、起動する前に確かめ、切れていれば人に求めて待つ。
+                ensure_logins(plan, root)
                 ensure_checkout(plan, resuming=bool(active))
                 outcome = dispatch(plan, step, root, active)
             if outcome.get("launch_problems"):
@@ -2208,6 +2432,26 @@ def cmd_run(args) -> int:
                 print(f"  会話を開いて見る: cd {root} && {resume_command(outcome['session_id'], outcome['config_dir'])}")
                 print("  続けずに捨てるなら: 手元の変更を片付けてから、--fresh を付けて打ち直す")
                 return 1
+            result = read_result(plan, step["name"], outcome["started"]) or {}
+            if result.get("status") == "login":
+                # クラウドの CLI がログインを求めた。ワーカーの失敗ではない。結果ファイルを消し、会話を続きから再開する印を残して、
+                # 次の起動の前の ensure_logins でログインを待つ（Ctrl+C で止めても、打ち直すと同じ会話の続きから進む）。
+                reason = (result.get("stopped_reason") or "理由の書かれていない停止")[:300]
+                append_history(plan, {**entry, "ok": False, "stopped": False, "login": True, "problems": [f"ログインが要ります: {reason}"]})
+                record_usage(plan, outcome["session_id"])
+                (plan.runs / f"{step['name']}.json").unlink(missing_ok=True)
+                active = {**(read_active(plan) or {}), "reason": f"ログインが要る: {reason}", "login": True,
+                          "cost_total": outcome["cost_total"]}
+                write_active(plan, active)
+                notify(f"{step['name']}: ログインが要ります")
+                say(f"■ {step['name']} が、ログインが要るとして止まりました: {reason}")
+                if not failed_logins(plan.cloud_clis, root):
+                    # 計画の「クラウドの CLI」に無い CLI か、確かめ方では分からない切れ方。人に済ませてもらう。
+                    if not sys.stdin.isatty():
+                        raise Stop(f"ログインしてから同じコマンドを打ち直すと、{step['name']} の会話の続きから再開します: "
+                                   f"shipstack run {plan.dir}")
+                    input("  ログインできたら Enter を押してください（止めるなら Ctrl+C）: ")
+                continue
             clear_active(plan)
             active = None
             auto_resumes = 0
@@ -2514,7 +2758,8 @@ def main() -> int:
     p.add_argument("plan_dir")
     p.add_argument("--name", required=True)
     p.add_argument("--skill", required=True, choices=sorted(SKILLS))
-    p.add_argument("--status", required=True, choices=["done", "stopped"])
+    p.add_argument("--status", required=True, choices=["done", "stopped", "login"],
+                   help="login: クラウドの CLI がログインを求めた（指揮役が人にログインを求め、この会話の続きから再開する）")
     p.add_argument("--summary", required=True)
     p.add_argument("--commit")
     p.add_argument("--branch")
@@ -2526,6 +2771,9 @@ def main() -> int:
                    help="フェーズ: push の後にしか確かめられなかった完了の条件（次のフェーズか仕上げが確かめる）")
     p.add_argument("--not-kept", action="append", metavar="文", help="決定と学びの記録: 残さなかった決定と理由（コミットしないときも PR に写すため）")
     p.add_argument("--stopped-reason")
+
+    p = sub.add_parser("login-check", help="計画の「クラウドの CLI」にログインできているかを確かめる（切れていれば終了コード 1）")
+    p.add_argument("plan_dir")
 
     p = sub.add_parser("stops", help="うまくいかなかったワーカーの記録を集める")
     p.add_argument("plan_dir")
@@ -2570,6 +2818,7 @@ def main() -> int:
         "ci": cmd_ci,
         "previous": cmd_previous,
         "result": cmd_result,
+        "login-check": cmd_login_check,
         "stops": cmd_stops,
         "session": cmd_session,
         "usage": cmd_usage,
