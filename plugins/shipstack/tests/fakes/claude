@@ -38,7 +38,8 @@ LOG = os.environ.get("FAKE_CLAUDE_LOG")
 if LOG:
     with open(LOG, "a") as f:
         f.write(json.dumps({"argv": sys.argv[1:], "prompt": prompt,
-                            "watchdog": os.environ.get("CLAUDE_CODE_RETRY_WATCHDOG")}, ensure_ascii=False) + "\n")
+                            "watchdog": os.environ.get("CLAUDE_CODE_RETRY_WATCHDOG"),
+                            "account_dialog": os.environ.get("CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG")}, ensure_ascii=False) + "\n")
 
 
 def option(name):

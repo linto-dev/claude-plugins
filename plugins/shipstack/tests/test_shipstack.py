@@ -936,6 +936,8 @@ class RunTest(Fixture):
             # フックが落ちたり時間切れになったりしても、コマンドを通さない
             self.assertEqual(hook["onFailure"], "block")
             self.assertEqual(call["watchdog"], "1")
+            # 別のアカウント（CLAUDE_CONFIG_DIR）で打ち直しても、再開した会話が止まらない
+            self.assertEqual(call["account_dialog"], "1")
             # 起動の確かめのフックと、利用者とリポジトリの設定に左右されないための値
             self.assertIn(load_shipstack().HOOKS_ON, settings["hooks"]["SessionStart"][0]["hooks"][0]["command"])
             self.assertIs(settings["ultracode"], False)

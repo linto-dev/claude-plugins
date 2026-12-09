@@ -101,7 +101,10 @@ MAX_FAILURES = 2
 # 既定の再試行は 10 回（約 3 分）。ある機能のフェーズ（2026-11-07）は、DNS が引けない 3 分でそれを使い切って終わった。
 # watchdog があると、429・529 は戻るまで、利用上限は戻る時刻まで待ち、ほかの一時的な失敗は 300 回（約 3 時間）まで試す。
 # https://code.claude.com/docs/en/errors#tune-retry-behavior
-WORKER_ENV = {"CLAUDE_CODE_RETRY_WATCHDOG": "1"}
+# CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG は、別の設定のフォルダ（アカウント）で再開した会話を止めないため。2.1.341 から claude -p は、
+# ほかのアカウントか API キーで始めた会話を続ける前に止まる（段階的に展開。CHANGELOG の 2.1.341）。--allow-account-switch でも
+# 続けられるが、古い版は知らないフラグで落ちるので、知らない版では無視される環境変数で渡す（2026-12-09 に 2.1.341 の --help と本体で確かめた）。
+WORKER_ENV = {"CLAUDE_CODE_RETRY_WATCHDOG": "1", "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG": "1"}
 # それでも途中で切れたワーカーの会話は、続きから再開する。1 回の run で自動で再開する回数と、その前に置く間。
 AUTO_RESUMES = 2
 RESUME_PAUSE_SECONDS = 60
