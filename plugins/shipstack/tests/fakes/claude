@@ -9,6 +9,8 @@ FAKE_CLAUDE_HANG にワーカーの名前を入れると、そのワーカーは
 FAKE_CLAUDE_UNREADABLE にワーカーの名前を入れると、そのワーカーは最初の 1 回だけ、手元を変えたところで <ログ>.unreadable に自分の PID を
 書き、指揮役の読めない行（オブジェクトでない JSON）を流して止まったままになる。
 FAKE_CLAUDE_RETRY に回数を入れると、始めにその回数だけ API の再試行の記録を流す。
+FAKE_CLAUDE_REPORT にフェーズの作業名を入れると、そのフェーズは shipstack report で作業や環境の問題を 1 件書いてから進める
+（作業名は付けず、指揮役が渡す SHIPSTACK_STEP に任せる）。
 FAKE_CLAUDE_LOGIN にフェーズの作業名を入れると、そのフェーズは最初の 1 回だけ、手元を変えたところで、クラウドの CLI が
 ログインを求めたとして結果ファイルを --status login で書いて終わる。
 FAKE_CLAUDE_TRANSCRIPTS があれば、本物と同じ場所（$CLAUDE_CONFIG_DIR/projects/<作業フォルダ>/<会話の ID>.jsonl）に、起動 1 回につき発言 1 件（入力 1,000・出力 100 トークン、エフォート xhigh）の会話の記録を書き足す。
@@ -166,6 +168,8 @@ if skill == "implementing-plan-phase":
            "--stopped-reason", "gcloud: Reauthentication failed. cannot prompt during non-interactive execution.")
     else:
         Path(f"{name}.txt").write_text(name)
+        if os.environ.get("FAKE_CLAUDE_REPORT") == name:
+            pp("report", plan_dir, "計画書の pnpm build が env の不足で止まった。ci.yml の env を付けて流した")
         interrupted(name)
         # スキルどおり、push の前に前の push の CI を確かめる（ワーカーは CI が落ちていても書いて進める）
         previous = pp("previous", plan_dir, name, "--interval", "0", "--appear-grace", "0")

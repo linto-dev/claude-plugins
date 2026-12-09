@@ -17,7 +17,8 @@
   ci                 機能の PR の CI が終わるまで待ち、pass・fail・pending・none のどれかを返す
   previous           フェーズのワーカーが push の前に、前の push の CI を待ち、1 つ前のフェーズの「push の後の確認」を出す
   result             ワーカーの結果ファイル（.runs/<名前>.json）を書く
-  stops              うまくいかなかったワーカーの記録（.runs/history.jsonl）を集める
+  report             ワーカーが当たった作業や環境の問題を、止まらずに .runs/reports.jsonl に書く
+  stops              うまくいかなかったワーカーの記録（.runs/history.jsonl）と、ワーカーの報告（.runs/reports.jsonl）を集める
   session            要件定義と計画のスキルが、自分の会話の ID を .runs/sessions.jsonl に書く
   usage              計画の会話ごとの時間・モデル・エフォート・トークンを集め（.runs/usage/ に写す）、手順ごとに出す
   commit-skeleton    コミットメッセージの下書きを出す（フェーズと手順を見分ける行は、ここで書く）
@@ -1400,7 +1401,43 @@ def read_history(plan: Plan) -> list[dict]:
 def cmd_stops(args) -> dict:
     plan = Plan(args.plan_dir)
     stops = [h for h in read_history(plan) if not h.get("ok")]
-    return {"ok": True, "count": len(stops), "stops": stops}
+    return {"ok": True, "count": len(stops), "stops": stops, "reports": read_reports(plan)}
+
+
+# ---------------------------------------------------------------- 報告（作業や環境の問題）
+#
+# 人のいない実行では、ワーカーが当たった問題（書いたとおりに動かないコマンド、黙って失敗するスクリプト、効かない資格情報、
+# 計画書と今のコードの食い違い）は、回り道して済ませると誰にも見えない。ワーカーが止まらずに書ける場所を用意し、指揮役が
+# 利用者に示し、決定と学びの記録がフローと計画の雛形を直す材料にする（https://claude.dev/blog/unhobbling-agent-harnesses/ ）。
+REPORTS_FILE = "reports.jsonl"
+
+
+def read_reports(plan: Plan) -> list[dict]:
+    return read_jsonl(plan.runs / REPORTS_FILE)
+
+
+def cmd_report(args) -> dict:
+    plan = Plan(args.plan_dir)
+    text = (args.text or "").strip()
+    if not text:
+        raise Failure("報告が空です。起きたことと、どう回り道したかを書きます")
+    # 指揮役が起動したワーカーなら、SHIPSTACK_STEP に作業名が入っている。
+    name = args.name or os.environ.get("SHIPSTACK_STEP") or None
+    if name and not NAME.match(name):
+        raise Failure(f"名前は英小文字・数字・ハイフンだけにします: {name}")
+    entry = {"at": now(), "name": name, "text": text}
+    plan.runs.mkdir(parents=True, exist_ok=True)
+    with (plan.runs / REPORTS_FILE).open("a", encoding="utf-8") as f:
+        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    return {"ok": True, "written": str(plan.runs / REPORTS_FILE), "report": entry}
+
+
+def show_reports(plan: Plan, step: dict, reports: list[dict]) -> None:
+    if not reports:
+        return
+    say(f"{step['name']} が作業や環境の問題を {len(reports)} 件報告しました（{plan.runs / REPORTS_FILE}）:")
+    for report in reports:
+        print(f"  - {report.get('text', '')[:500]}")
 
 
 # ---------------------------------------------------------------- usage（時間・モデル・エフォート・トークン）
@@ -1991,7 +2028,8 @@ def dispatch(plan: Plan, step: dict, root: str, resume: dict | None = None) -> d
     # 指揮役ごと止まっても（Ctrl+C、端末を閉じた）、次の run がこの会話を続きから再開できるように、起動の前に書く。
     write_active(plan, {"name": step["name"], "kind": step["kind"], "skill": step["skill"], "session_id": session_id,
                         "config_dir": account, "started": started, "at": now(), "resumes": resumes})
-    env = {**WORKER_ENV, **os.environ, "SHIPSTACK_REPO": root}
+    # SHIPSTACK_STEP は、ワーカーが shipstack report で書く報告に作業名を付けるため。
+    env = {**WORKER_ENV, **os.environ, "SHIPSTACK_REPO": root, "SHIPSTACK_STEP": step["name"]}
     began = time.time()
     final: dict = {}
     # 拒否は、拒否のたびに流れる system の permission_denied で数える。result の permission_denials だけを
@@ -2118,6 +2156,9 @@ def final_report(plan: Plan, step: dict) -> None:
         say("次にあなたがすること（仕上げのワーカーの記録から）:")
         for i, item in enumerate(finalize["manual_steps"], 1):
             print(f"  {i}. {item}")
+    reports = read_reports(plan)
+    if reports:
+        say(f"ワーカーが報告した作業や環境の問題（{len(reports)} 件）: {plan.runs / REPORTS_FILE}")
     feedback = plan.runs / "workflow-feedback.md"
     if feedback.exists():
         say(f"フローへの気づき（スキルや計画の雛形を直す材料）: {feedback}")
@@ -2215,6 +2256,7 @@ def cmd_run(args) -> int:
                     print("  " + shlex.join(claude_command(plan, step, "<新しい ID>"))
                           + f" <<< {json.dumps(step['prompt'], ensure_ascii=False)}")
                 return 0
+            reported = len(read_reports(plan))
             if active and read_result(plan, step["name"], float(active["started"])) is not None:
                 # 打ち直すまでの間に、会話が結果ファイルを書き終えていた（人が会話を開いて続けた、など）。起動せずに確かめる。
                 say(f"{step['name']} は結果ファイルを書き終えています。起動せずに確かめます")
@@ -2242,10 +2284,13 @@ def cmd_run(args) -> int:
                     print(f"  - {problem}")
                 print(f"  直したら、同じコマンドを打ち直す: shipstack run {plan.dir}")
                 return 1
+            new_reports = read_reports(plan)[reported:]
+            show_reports(plan, step, new_reports)
             entry = {"at": now(), "name": step["name"], "skill": step["skill"], "session_id": outcome["session_id"],
                      "effort": effort_override() or step["effort"], "config_dir": outcome["config_dir"], "resumes": outcome["resumes"],
                      "seconds": outcome["seconds"], "cost_usd": outcome["cost_usd"], "api_retries": outcome["api_retries"],
-                     "permission_denials": outcome["permission_denials"], "denials": outcome["denials"]}
+                     "permission_denials": outcome["permission_denials"], "denials": outcome["denials"],
+                     "reports": len(new_reports)}
             if read_result(plan, step["name"], outcome["started"]) is None:
                 # 結果ファイルを書かずに終わった（API に届かないまま再試行を使い切った、応答が途切れた、など）。仕事の途中なので、
                 # 同じ会話を続きから再開する。新しいワーカーにすると、手元の変更が誰のものかわからず、最初からやり直しになる。
@@ -2608,7 +2653,12 @@ def main() -> int:
     p.add_argument("--not-kept", action="append", metavar="文", help="決定と学びの記録: 残さなかった決定と理由（コミットしないときも PR に写すため）")
     p.add_argument("--stopped-reason")
 
-    p = sub.add_parser("stops", help="うまくいかなかったワーカーの記録を集める")
+    p = sub.add_parser("report", help="作業や環境の問題を、止まらずに書く（指揮役が示し、決定と学びの記録が読む）")
+    p.add_argument("plan_dir")
+    p.add_argument("text", help="起きたことと、どう回り道したか")
+    p.add_argument("--name", help="作業名（指揮役が起動したワーカーなら、SHIPSTACK_STEP から取る）")
+
+    p = sub.add_parser("stops", help="うまくいかなかったワーカーの記録と、ワーカーの報告を集める")
     p.add_argument("plan_dir")
 
     p = sub.add_parser("session", help="要件定義と計画のスキルが、自分の会話の ID を .runs/sessions.jsonl に書く")
@@ -2651,6 +2701,7 @@ def main() -> int:
         "ci": cmd_ci,
         "previous": cmd_previous,
         "result": cmd_result,
+        "report": cmd_report,
         "stops": cmd_stops,
         "session": cmd_session,
         "usage": cmd_usage,

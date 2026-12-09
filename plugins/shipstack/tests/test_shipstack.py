@@ -1082,6 +1082,32 @@ class RunTest(Fixture):
         self.assertFalse((self.plan / ".runs" / "active.json").exists())
         self.assertEqual(load_shipstack().recent_failures(history[:1], "demo-p1"), 0)
 
+    def test_reports_from_a_worker_are_shown_and_kept(self):
+        """ワーカーは作業や環境の問題を止まらずに shipstack report で書く。指揮役はその手順の後に示し、記録に件数を残す。
+        決定と学びの記録は shipstack stops で読む。"""
+        proc = self.run_plan("--once", env={"FAKE_CLAUDE_REPORT": "demo-p1"})
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("demo-p1 が作業や環境の問題を 1 件報告しました", proc.stdout)
+        self.assertIn("  - 計画書の pnpm build が env の不足で止まった。ci.yml の env を付けて流した\n", proc.stdout)
+        self.assertEqual([(h["name"], h["ok"], h["reports"]) for h in self.history()], [("demo-p1", True, 1)])
+        code, out = self.shipstack("stops", str(self.plan))
+        self.assertEqual(code, 0, out)
+        # 作業名は、指揮役がワーカーに渡す SHIPSTACK_STEP から付く
+        self.assertEqual([(r["name"], r["text"][:15]) for r in out["reports"]], [("demo-p1", "計画書の pnpm build")])
+
+    def test_report(self):
+        code, out = self.shipstack("report", str(self.plan), "  ")
+        self.assertEqual(code, 1)
+        self.assertIn("報告が空です", out["error"])
+        code, out = self.shipstack("report", str(self.plan), "x", "--name", "Demo P1")
+        self.assertEqual(code, 1)
+        code, out = self.shipstack("report", str(self.plan), "next-adr-number.sh が出力なしで落ちた", env={"SHIPSTACK_STEP": ""})
+        self.assertEqual((code, out["report"]["name"]), (0, None), out)
+        code, out = self.shipstack("report", str(self.plan), "y", "--name", "demo-decisions")
+        self.assertEqual((code, out["report"]["name"]), (0, "demo-decisions"), out)
+        lines = (self.plan / ".runs" / "reports.jsonl").read_text(encoding="utf-8").splitlines()
+        self.assertEqual([json.loads(line)["text"] for line in lines], ["next-adr-number.sh が出力なしで落ちた", "y"])
+
     def test_a_login_result_needs_a_reason(self):
         code, out = self.shipstack("result", str(self.plan), "--name", "demo-p1", "--skill", "implementing-plan-phase",
                                    "--status", "login", "--summary", "x")
