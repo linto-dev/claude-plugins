@@ -31,9 +31,9 @@ export const PLAN = [
     chapter: "1｜ハッシュ値とは",
     title: "ファイルから短い値を作る",
     mark: "ハッシュ値とは",
-    parts: "Box・LabeledArrow・Chip（自作の図）",
+    parts: "Box・LabeledArrow・Chip・Camera（自作の図）",
     visual:
-      "ファイル → ハッシュ関数 → ハッシュ値。1 文字変えると値が丸ごと変わる",
+      "ファイル → ハッシュ関数 → ハッシュ値（値に寄る）。1 文字変えると値が丸ごと変わる",
   },
   {
     key: "traits",
@@ -41,6 +41,13 @@ export const PLAN = [
     title: "3 つの性質",
     parts: "PointsScene",
     visual: "性質を 1 つずつ積む",
+  },
+  {
+    key: "check1",
+    chapter: "1｜ハッシュ値とは",
+    title: "確認",
+    parts: "CheckScene・UpNext",
+    visual: "選択肢 3 つ → 4 秒考える → 正しい選択肢に ✓ → 次の章の札",
   },
   {
     key: "q1",
@@ -56,8 +63,9 @@ export const PLAN = [
     chapter: "2｜考えてみよう",
     title: "考え方の順番",
     stage: "考え方",
-    parts: "ThinkScene",
-    visual: "手順を積み、落とし穴を朱で示し、答えを緑のカードで出す",
+    parts: "ThinkScene・NgOk",
+    visual:
+      "手順を積み、落とし穴を朱で示す。右に同じ場所の値と別の経路の値を並べ、答えを緑のカードで出す",
   },
   {
     key: "summary",

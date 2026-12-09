@@ -2,11 +2,15 @@
 // 座標は 1920×1080。図は CONTENT（上 177・下 831・左右 96）の中に置く。
 import type React from "react";
 import { useSteps } from "@/lib/anim";
+import { NgOk } from "@/parts/compare";
+import { Camera } from "@/parts/focus";
 import { CONTENT, SceneFrame } from "@/parts/frame";
 import { Box, Chip, LabeledArrow, Place } from "@/parts/graphics";
+import { UpNext } from "@/parts/nav";
 import { DataTable } from "@/parts/table";
 import {
   AgendaScene,
+  CheckScene,
   ListScene,
   PointsScene,
   QuestionScene,
@@ -41,6 +45,7 @@ const Agenda: React.FC = () => (
 );
 
 // ファイル → ハッシュ関数 → ハッシュ値。2 段目で 1 文字変えた入力の値を比べる。
+// 「この短い値がハッシュ値です」の間だけ値に寄り（Camera）、2 段目を出す前に引く。
 const ROW1 = 300;
 const ROW2 = 600;
 const What: React.FC = () => {
@@ -85,18 +90,35 @@ const What: React.FC = () => {
   );
   return (
     <SceneFrame {...f}>
-      {row(ROW1, "合計 1,000 円", "628ac205 1a44dd20 …", p(0, 0.2, 0.8), false)}
-      <Place x={1275} y={ROW1 + 78} anchor="left" opacity={p(1, 0.2)}>
-        <span className="text-xl font-bold text-figure-blue-text">
-          いつも 256 ビット（16 進数で 64 桁）
-        </span>
-      </Place>
-      {row(ROW2, "合計 9,000 円", "ddb32449 33a1fbe2 …", p(2, 0.2, 0.8), true)}
-      <Place x={CONTENT.left + 210} y={ROW2 + 108} opacity={p(2, 0.6)}>
-        <span className="text-base font-bold text-figure-vermillion-text">
-          1 文字だけ変えた
-        </span>
-      </Place>
+      <Camera
+        target={{ x: 1095, y: 210, w: 729, h: 230 }}
+        amount={p(1, 0.2, 0.8) * (1 - p(2, 0, 0.8))}
+      >
+        {row(
+          ROW1,
+          "合計 1,000 円",
+          "628ac205 1a44dd20 …",
+          p(0, 0.2, 0.8),
+          false,
+        )}
+        <Place x={1275} y={ROW1 + 78} anchor="left" opacity={p(1, 0.4)}>
+          <span className="text-xl font-bold text-figure-blue-text">
+            いつも 256 ビット（16 進数で 64 桁）
+          </span>
+        </Place>
+        {row(
+          ROW2,
+          "合計 9,000 円",
+          "ddb32449 33a1fbe2 …",
+          p(2, 0.6, 0.8),
+          true,
+        )}
+        <Place x={CONTENT.left + 210} y={ROW2 + 108} opacity={p(2, 1)}>
+          <span className="text-base font-bold text-figure-vermillion-text">
+            1 文字だけ変えた
+          </span>
+        </Place>
+      </Camera>
     </SceneFrame>
   );
 };
@@ -136,6 +158,26 @@ const Traits: React.FC = () => (
   />
 );
 
+// 章の終わりに、いま見た性質を思い出させる。最後のステップで次の章の札を出す
+const Check1: React.FC = () => {
+  const f = kit.frameOf("check1");
+  return (
+    <CheckScene
+      frame={f}
+      question="同じファイルから 2 回ハッシュ値を計算すると、どうなるか"
+      choices={[
+        "毎回違う値になる",
+        "いつも同じ値になる",
+        "値の長さだけが変わる",
+      ]}
+      answer={1}
+      answerStep={1}
+      why="同じ入力からは、いつも同じ値が出る（1 つ目の性質）"
+      extra={({ p }) => <UpNext title={f.chapters?.next} p={p(2, 0.2)} />}
+    />
+  );
+};
+
 const Q1: React.FC = () => (
   <QuestionScene
     frame={kit.frameOf("q1")}
@@ -146,6 +188,7 @@ const Q1: React.FC = () => (
   />
 );
 
+// 落とし穴（ステップ 2）と、その避け方（ステップ 3）の間だけ、右に値の出どころの例を並べる。答え（ステップ 4）の前に消す
 const Q1Think: React.FC = () => (
   <ThinkScene
     frame={kit.frameOf("q1think")}
@@ -160,6 +203,24 @@ const Q1Think: React.FC = () => (
       { step: 3, label: "別の信頼できる経路（公式サイトなど）で値を得る" },
       { step: 4, label: "2 つの値を比べる" },
     ]}
+    side={({ p }) => (
+      <NgOk
+        direction="column"
+        ng="ダウンロードのページに、ファイルと並べて書かれた値"
+        ok="公式サイトなど、ファイルとは別の経路で公開された値"
+        ngLabel="同じ場所の値"
+        okLabel="別の経路の値"
+        pNg={p(2, 0.2)}
+        pOk={p(3, 0.2)}
+        style={{
+          position: "absolute",
+          left: 870,
+          top: CONTENT.top + 30,
+          width: 954,
+          opacity: 1 - p(4, 0, 0.4),
+        }}
+      />
+    )}
     answer="別の経路で得た値と一致を確かめる"
     answerLabel="答え"
     answerStep={4}
@@ -198,6 +259,7 @@ export const SCENES: Partial<Record<SceneKey, React.FC>> = {
   agenda: Agenda,
   what: What,
   traits: Traits,
+  check1: Check1,
   q1: Q1,
   q1think: Q1Think,
   summary: Summary,

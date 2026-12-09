@@ -49,6 +49,7 @@ allowed-tools: Bash(npm run check-layout *), Bash(node scripts/check-layout.ts *
 
 - 型（`@/parts/templates`）に収まるシーンは型を使い、収まらないシーンは `SceneFrame` の中に図を書く（見本の `src/videos/sample/scenes.tsx`）
 - 各シーンは `kit.frameOf("<キー>")` を枠に渡す。動きは `useSteps(frame.steps)` の `p`・`between`・`only` でステップに合わせる
+- 予想させてから見せる・比べる・章の終わりの予告・細部に寄るなど、理解を助ける部品は、台本のステップがその使い方に合うときに使う（scene-patterns.md の「理解を助ける部品」）。効果音・点滅・一定の間隔の切り替えは足さない
 - まだ書いていないシーンは `SCENES` に入れなければ、仮のシーン（「作成中」）が出る。書けた順に足してよい
 - シーンが 20 を超える動画は、章ごとにサブエージェント（Agent ツール）に任せて並行で書く。分け方と渡すものは scene-patterns.md の「並行で書く」
 - 書いたシーンごとに、scene-patterns.md の「よくある不具合」のうち検査が見ないもの（色の意味・応答の破線・同じ高さに重なる矢印・ステップより早く出る正答）が無いかを、コードで確かめる

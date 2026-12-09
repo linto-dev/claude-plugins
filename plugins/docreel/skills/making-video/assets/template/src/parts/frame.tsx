@@ -16,10 +16,13 @@ import { Separator } from "@/components/ui/separator";
 import { EASE_OUT, ramp, useSteps } from "@/lib/anim";
 import { AREAS } from "@/lib/config";
 import { layoutArea } from "@/lib/layout";
+import { mixColor } from "@/lib/palette";
 import { Phrase } from "@/lib/phrase";
 import type { TimedStep } from "@/lib/step";
+import type { ChapterPos } from "@/lib/timeline";
 import { stepStarts, toFrames, VOICE_DELAY } from "@/lib/timing";
 import { cn } from "@/lib/utils";
+import { ChapterRail } from "./nav";
 
 /** 図を置く区画（左右 96px・上は見出しの下、下は字幕の上）。値は src/lib/config.ts の AREAS */
 export const CONTENT = AREAS.content;
@@ -34,6 +37,8 @@ export type SceneFrameProps = {
   voice?: string;
   /** 段階（右上に出す）。list は VIDEO.stages */
   stage?: { list: readonly string[]; current: string };
+  /** 章の位置（kit.frameOf が plan.ts の mark から作る）。rail なら右上に出し、章の頭では章の名前を目立たせる */
+  chapters?: ChapterPos;
   children: React.ReactNode;
 };
 
@@ -43,11 +48,17 @@ export const SceneFrame: React.FC<SceneFrameProps> = ({
   steps,
   voice,
   stage,
+  chapters,
   children,
 }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const head = ramp(frame, 0, 0.6 * fps);
+  const staged = Boolean(stage?.list.length);
+  const rail = chapters?.rail ? chapters : undefined;
+  // 章の頭のシーン: 章の名前を黒地の札にし、右上の今の章の帯を左から満たす（章が変わったことを示す）
+  const chapterStart = Boolean(chapters?.start && chapter);
+  const start = chapterStart ? ramp(frame, 0.2 * fps, 0.5 * fps) : 0;
   return (
     <AbsoluteFill lang="ja" className="bg-background font-sans text-foreground">
       <div
@@ -56,16 +67,44 @@ export const SceneFrame: React.FC<SceneFrameProps> = ({
         style={{
           left: CONTENT.left,
           top: 54,
-          right: stage?.list.length ? 630 : CONTENT.left,
+          right: staged || rail ? 630 : CONTENT.left,
           opacity: head,
           translate: `0 ${(1 - head) * 15}px`,
         }}
       >
-        <div className="text-lg font-bold text-muted-foreground">{chapter}</div>
+        <div className="text-lg font-bold text-muted-foreground">
+          {chapterStart ? (
+            // 札はシーンの頭から置き、地と文字の色だけを変える（途中で文字の位置が動かない）。
+            // 行の高さは変えない（見出しの位置を、章の頭とほかのシーンでそろえる）
+            <span
+              className="rounded-4xl px-3"
+              style={{
+                background: mixColor("var(--primary)", start),
+                color: mixColor(
+                  "var(--primary-foreground)",
+                  start,
+                  "var(--muted-foreground)",
+                ),
+              }}
+            >
+              {chapter}
+            </span>
+          ) : (
+            chapter
+          )}
+        </div>
         <div className="text-3xl font-bold whitespace-nowrap">{title}</div>
       </div>
-      {stage?.list.length ? (
+      {staged && stage ? (
         <StageBar list={stage.list} current={stage.current} opacity={head} />
+      ) : null}
+      {rail ? (
+        <ChapterRail
+          pos={rail}
+          top={staged ? 114 : 63}
+          opacity={head}
+          fill={rail.start ? ramp(frame, 0.3 * fps, 0.6 * fps) : 1}
+        />
       ) : null}
       <AbsoluteFill {...layoutArea("content")}>{children}</AbsoluteFill>
       <Caption steps={steps} />
