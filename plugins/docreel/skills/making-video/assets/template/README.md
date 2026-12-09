@@ -59,7 +59,9 @@ docker stop voicevox-engine
 | シーンの並び・章・チャプター・絵コンテの説明 | `src/videos/<slug>/plan.ts` |
 | 図の動き・配置 | `src/videos/<slug>/scenes.tsx`（長い動画は `scenes/` に章ごとに分ける） |
 | 見出し・字幕・読み上げの枠 | `src/parts/frame.tsx` |
-| シーンの型（表紙・目次・要点・問い・考え方・一覧・参考資料） | `src/parts/templates.tsx` |
+| シーンの型（表紙・冒頭の約束・目次・要点・問い・考え方・確認の問い・一覧・参考資料） | `src/parts/templates.tsx` |
+| 章の位置・次の章の札 | `src/parts/nav.tsx` |
+| 伏せて後で見せる・比べる・図の一部に寄る・主題の数字 | `src/parts/reveal.tsx`・`compare.tsx`・`focus.tsx` |
 | 囲み・表・図の部品 | `src/parts/` |
 | 読む速さ・余白・切り替えの長さ | `src/lib/timing.ts` |
 | 配色（トークン）・文字の段階 | `src/styles/globals.css`（規則は `DESIGN.md`） |

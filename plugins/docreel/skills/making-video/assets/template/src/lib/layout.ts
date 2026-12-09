@@ -51,6 +51,11 @@ export const LAYOUT_IGNORE = { "data-layout-ignore": "" } as const;
 export const LAYOUT_PLACEHOLDER = { "data-layout-placeholder": "" } as const;
 /** 動画の一番外の要素の印（位置の原点。書き出しのとき、Remotion はコンポジションを画面の外に置いて描く） */
 export const LAYOUT_ROOT = { "data-layout-root": "" } as const;
+/**
+ * 寄る枠（Camera）の印。枠で切った部分は意図して隠したものとして測らない（枠の外の文字・箱・線は除き、
+ * 枠にかかる文字は見えている部分だけを測る）。枠の中で寄った先の文字は、ふつうに測る
+ */
+export const LAYOUT_CAMERA = { "data-layout-camera": "" } as const;
 
 /** text-sm（21px）より小さい文字を指摘する（拡大・縮小の途中を除くため少し緩める） */
 const MIN_TEXT_PX = 20.5;
@@ -83,6 +88,16 @@ const toBox = (r: DOMRect): Box => ({
   right: (r.right - origin.x) / origin.scale,
   bottom: (r.bottom - origin.y) / origin.scale,
 });
+/** a と b の重なる部分。重ならなければ null */
+const intersect = (a: Box, b: Box): Box | null => {
+  const r = {
+    left: Math.max(a.left, b.left),
+    top: Math.max(a.top, b.top),
+    right: Math.min(a.right, b.right),
+    bottom: Math.min(a.bottom, b.bottom),
+  };
+  return r.right - r.left > 0.5 && r.bottom - r.top > 0.5 ? r : null;
+};
 const overlapOf = (a: Box, b: Box) => ({
   w: Math.min(a.right, b.right) - Math.max(a.left, b.left),
   h: Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top),
@@ -194,6 +209,17 @@ export const measureLayout = (root: Element, width: number): LayoutIssue[] => {
     return v;
   };
   const ignored = (el: Element) => el.closest("[data-layout-ignore]") !== null;
+  /** はみ出しを隠す要素か */
+  const clipsEl = (el: Element) => {
+    const s = style(el);
+    return s.overflowX !== "visible" || s.overflowY !== "visible";
+  };
+  /** 要素を囲む寄る枠（Camera）の範囲。寄っていない枠（切らない）や、枠の外の要素は null */
+  const cameraOf = (el: Element): Box | null => {
+    const c = el.closest("[data-layout-camera]");
+    if (!c || !clipsEl(c)) return null;
+    return toBox(c.getBoundingClientRect());
+  };
   const areaOf = (el: Element): Box | null => {
     const name = el
       .closest("[data-layout-area]")
@@ -254,6 +280,15 @@ export const measureLayout = (root: Element, width: number): LayoutIssue[] => {
     if (!raw.length && owner instanceof SVGGraphicsElement)
       raw = [owner.getBoundingClientRect()];
     if (!raw.length) continue;
+    // 寄る枠の中では、枠で切れて見えない部分を除く（全部見えない文字は測らない）
+    const cam = cameraOf(owner);
+    let boxes = raw.map(toBox);
+    if (cam) {
+      boxes = boxes
+        .map((b) => intersect(b, cam))
+        .filter((b): b is Box => b !== null);
+      if (!boxes.length) continue;
+    }
     let item = texts.get(owner);
     if (!item) {
       item = {
@@ -267,9 +302,9 @@ export const measureLayout = (root: Element, width: number): LayoutIssue[] => {
       texts.set(owner, item);
     }
     // 行の箱は字体の上下の余白を含むので、文字の大きさの高さ（字面）にそろえる
-    for (const r of raw) {
-      const cy = r.top + r.height / 2;
-      const h = Math.min(r.height, item.size);
+    for (const r of boxes) {
+      const cy = (r.top + r.bottom) / 2;
+      const h = Math.min(r.bottom - r.top, item.size);
       item.rects.push({
         left: r.left,
         right: r.right,
@@ -296,6 +331,8 @@ export const measureLayout = (root: Element, width: number): LayoutIssue[] => {
     let placed = style(t.owner).position === "absolute";
     for (let a = t.owner.parentElement; a; a = a.parentElement) {
       if (a.hasAttribute("data-layout-area")) break;
+      // 寄る枠で切るのは意図したもの（見えている部分だけを rects に残してある）
+      if (a.hasAttribute("data-layout-camera")) break;
       const s = style(a);
       const clipX = s.overflowX !== "visible";
       const clipY = s.overflowY !== "visible";
@@ -356,7 +393,19 @@ export const measureLayout = (root: Element, width: number): LayoutIssue[] => {
           (s.y - origin.y) / origin.scale,
         ]);
       }
-      const b = toBox(el.getBoundingClientRect());
+      let b = toBox(el.getBoundingClientRect());
+      const cam = cameraOf(el);
+      if (cam) {
+        // 寄る枠の外の点は見えない
+        const shown = pts.filter(
+          ([x, y]) =>
+            x >= cam.left && x <= cam.right && y >= cam.top && y <= cam.bottom,
+        );
+        const cut = intersect(b, cam);
+        if (!shown.length || !cut) continue;
+        pts.splice(0, pts.length, ...shown);
+        b = cut;
+      }
       lines.push({ el, b, pts });
       if (
         pts.some(
@@ -375,7 +424,14 @@ export const measureLayout = (root: Element, width: number): LayoutIssue[] => {
         ? svgPainted(el)
         : !(el instanceof SVGElement) && isBox(el);
     if (!painted) continue;
-    const b = toBox(el.getBoundingClientRect());
+    let b = toBox(el.getBoundingClientRect());
+    const cam = cameraOf(el);
+    if (cam) {
+      // 寄る枠の外の部分は見えない
+      const cut = intersect(b, cam);
+      if (!cut) continue;
+      b = cut;
+    }
     const w = b.right - b.left;
     const h = b.bottom - b.top;
     if (w < 0.5 || h < 0.5) continue;
@@ -407,10 +463,6 @@ export const measureLayout = (root: Element, width: number): LayoutIssue[] => {
     const r = raw.trim().endsWith("%") ? (n / 100) * Math.min(w, ht) : n;
     return Math.min(r, w / 2, ht / 2);
   };
-  const clips = (el: Element) => {
-    const s = style(el);
-    return s.overflowX !== "visible" || s.overflowY !== "visible";
-  };
   const sideShown = (el: Element, side: string) => {
     const s = style(el);
     return (
@@ -426,12 +478,15 @@ export const measureLayout = (root: Element, width: number): LayoutIssue[] => {
     ["bottom", "right", -1, -1],
   ] as const;
   for (const el of Array.from(root.querySelectorAll("[data-layout-area] *"))) {
-    if (el instanceof SVGElement || ignored(el) || clips(el)) continue;
+    if (el instanceof SVGElement || ignored(el) || clipsEl(el)) continue;
     if (opacity(el) < VISIBLE || !areaOf(el)) continue;
     const b = toBox(el.getBoundingClientRect());
     const w = b.right - b.left;
     const ht = b.bottom - b.top;
     if (w < 4 || ht < 4) continue;
+    // 寄る枠で一部でも切れている要素は、角が見えないことがある
+    const cam = cameraOf(el);
+    if (cam && !inside(b, cam, 0)) continue;
     const s = style(el);
     for (const [v, h, dx, dy] of CORNERS) {
       if (!sideShown(el, v) && !sideShown(el, h)) continue;
@@ -459,7 +514,7 @@ export const measureLayout = (root: Element, width: number): LayoutIssue[] => {
         for (let a = d.parentElement; a && a !== el; a = a.parentElement) {
           const ab = toBox(a.getBoundingClientRect());
           if (
-            clips(a) &&
+            clipsEl(a) &&
             radiusOf(a, v, h, ab.right - ab.left, ab.bottom - ab.top) >=
               inner - 1
           ) {

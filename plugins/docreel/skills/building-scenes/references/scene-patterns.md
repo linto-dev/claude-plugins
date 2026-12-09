@@ -5,6 +5,7 @@
 - [シーンの形](#シーンの形)
 - [型を使う](#型を使う)
 - [図を自作する](#図を自作する)
+- [理解を助ける部品](#理解を助ける部品)
 - [原稿の図表を描き直す](#原稿の図表を描き直す)
 - [ステップに合わせて動かす](#ステップに合わせて動かす)
 - [よくある不具合](#よくある不具合)
@@ -41,15 +42,17 @@ export const SCENES: Partial<Record<SceneKey, React.FC>> = { addr: Addr };
 | 型 | 使うところ | 主な props |
 | --- | --- | --- |
 | `TitleScene` | 表紙 | `kicker`・`title`・`subtitle`・`source` |
+| `OpeningScene` | 冒頭の約束（答える問い・見終えるとできること） | `question`・`outcomes`（`step`・`text`）・`chaptersStep` |
 | `AgendaScene` | 目次 | `items`（`label`・`title`）・`current` |
 | `PointsScene` | 要点を積む | `items`（`step`・`text`・`head`）・`side`（右の図） |
 | `QuestionScene` | 問い・考える時間 | `tag`・`question`・`kind`・`kindStep`・`context` |
 | `ThinkScene` | 考え方の順番と正答 | `items`（`step`・`label`・`kind`）・`answer`・`answerStep`・`side`・`answerAt` |
+| `CheckScene` | 確認の問い（思い出させる） | `question`・`choices`・`answer`・`answerStep`・`why`・`extra` |
 | `ListScene` | 汎用ルール・まとめ | `items`（i 行目はステップ i で出る）・`heading`・`tag` |
 | `SourcesScene` | 参考資料 | `entries`（`label`・`title`・`meta`）・`footer` |
 
 - 文の props（`question`・`text`・`label`・`items`）は `Rich` の記法で書ける: `{{マーカー}}`・`__下線__`・`!!注意!!`・` ``等幅`` `・`[[a]]`（空欄）
-- `side`・`context` は `(api) => ReactNode`。`api` は `useSteps()` の戻り値で、型の中のステップの進みに合わせて図を動かせる
+- `side`・`context`・`extra` は `(api) => ReactNode`。`api` は `useSteps()` の戻り値で、型の中のステップの進みに合わせて図を動かせる
 
 ## 図を自作する
 
@@ -79,6 +82,41 @@ export const SCENES: Partial<Record<SceneKey, React.FC>> = { addr: Addr };
   hi={{ web: between(1, 3) }}                     // 強調
   flows={[{ path: ["internet", "fw", "web"], p: p(2, 0.2, 1.2), tone: "blue" }]}
 />
+```
+
+## 理解を助ける部品
+
+見る人が今どこにいて、何を見ればよいかを示す部品。使う理由と使わない仕掛け（効果音・点滅・一定の間隔の切り替え）は DESIGN.md の「理解を助ける仕掛け」にある。どれも時間を持たず、`p`・`between` の値を渡して動かす。
+
+| 部品 | 使うとき | 使わないとき | 渡すもの |
+| --- | --- | --- | --- |
+| `ChapterRail` | 章（`mark`）が 3 つ以上の動画。`SceneFrame` が自動で出す | 章が 2 つ以下（自動で出ない）。`VIDEO.chapterRail: false` で消せる | なし |
+| `UpNext` | 章の終わりで、字幕が次の章に触れるステップ | 最後の章（`next` が無いので出ない） | `title={f.chapters?.next}`・`p` |
+| `Reveal` | 予想させてから答えを見せる。前のステップに `hold` がある | 考える間が無いとき（伏せる意味が無い） | `p`（見せるステップ）・`hint` |
+| `OpenQuestion` | 動画や章が答える問いを、答えるシーンまで残す | 1 シーンで問いと答えが済むとき | `text`・`p`・`answered` |
+| `Compare` | 2 つを同じ観点で比べる | 観点が 1 つだけ（文で足りる） | `api`・`left`・`right`・`rows`・`focus` |
+| `NgOk` | よくない例を見せてから、よい例を見せる | 良し悪しの無い比べ方（`Compare` を使う） | `ng`・`ok`・`pNg`・`pOk` |
+| `Wipe` | 同じ図の、変える前と後 | 図の形が大きく変わるとき（シーンを分ける） | `rect`・`p`・`before`・`after` |
+| `focusOf` | 字幕が図の要素を 1 つずつ指す | 要素が 2 つ以下（強調しなくても分かる） | `api`・ステップ → 要素のキー |
+| `Camera` | 細部（小さな値・コードの一部）を読ませる | 全体の関係を見せたいとき・比べる相手が枠の外に出るとき | `target`・`amount` |
+| `StatFocus` | 動画の主題に関わる数字 | 目を引くためだけの数字 | `value`・`p`・`x`・`y`・`unit`・`note` |
+
+台本にそのステップ（次の章の予告・考える間の `hold`）が無ければ、部品を使うために台本を直さず、足したい箇所を 5 の報告に書く。
+
+```tsx
+// 予想させてから見せる（台本: ステップ 1 に hold、ステップ 2 で答えを言う）
+<Reveal p={p(2, 0.2, 0.6)} hint="予想してから続きを">
+  <AnswerCard p={1} label="答え">別の経路で得た値と比べる</AnswerCard>
+</Reveal>
+
+// 字幕が指す要素だけを強調する（ステップ 2 では fn と value の両方）
+const fx = focusOf(api, { 0: "input", 1: "fn", 2: ["fn", "value"] });
+<Box … hi={fx.hi("fn")}><span style={{ color: fx.text("fn") }}>ハッシュ関数</span></Box>
+
+// ステップ 1 の間だけ値に寄り、ステップ 2 で引く（図は画面の座標のまま Camera の中に書く）
+<Camera target={{ x: 1095, y: 210, w: 729, h: 230 }} amount={p(1, 0.2, 0.8) * (1 - p(2, 0, 0.8))}>
+  {/* 図 */}
+</Camera>
 ```
 
 ## 原稿の図表を描き直す
@@ -124,7 +162,9 @@ export const SCENES: Partial<Record<SceneKey, React.FC>> = { addr: Addr };
 - 応答・例外の矢印が実線 → 破線にする（DESIGN.md の「図」。太い矢印でも同じ）
 - 行きと戻りの 2 本の矢印が同じ高さに重なり、両端に矢じりのある 1 本に見える → 別の y に分け、戻りを破線にする
 - ふつうの通信に緑を使う、「拒否」「誤り」に緑を使う（色の意味の取り違え）→ plan.ts の決めたことと DESIGN.md の色の意味を見直す
-- 正答の緑が、答えを明かす前のステップで見える → 緑の要素は正答のステップで出す
+- 正答の緑が、答えを明かす前のステップで見える → 緑の要素は正答のステップで出す（`NgOk` の `pOk`・`CheckScene` の `answerStep`・`OpenQuestion` の `answered` も同じ）
+- `Camera` で寄っている間に、字幕が触れる要素が枠の外に出る → `target` を広げるか、寄るステップを分ける
+- 寄ったまま次の話に移る、ステップごとに寄ったり引いたりする → 寄るのは細部を読ませる 1〜2 ステップに絞り、引いてから次の話に進む
 - 薄くした（`dim`）箱が半透明になり、後ろの線が透けて見える → 箱の地は不透明のまま、枠と文字の色だけを薄くする（`mixColor(色, 割合, "var(--card)")`）
 - 済んだ項目を `opacity` で薄くして、文字が 4.5:1 を下回る → 文字の色を `text-muted-foreground` に寄せる（DESIGN.md の「色」）
 - 図の題に、図に無いものの名前が入る（「パケットのヘッダ」の帯に「データ」もある）→ 題を図の中身に合わせる

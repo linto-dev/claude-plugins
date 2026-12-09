@@ -10,7 +10,9 @@ export type TextSize =
   | "3xl"
   | "4xl"
   | "5xl"
-  | "6xl";
+  | "6xl"
+  | "7xl"
+  | "8xl";
 
 export const TEXT_SIZE: Record<TextSize, string> = {
   sm: "text-sm",
@@ -22,6 +24,8 @@ export const TEXT_SIZE: Record<TextSize, string> = {
   "4xl": "text-4xl",
   "5xl": "text-5xl",
   "6xl": "text-6xl",
+  "7xl": "text-7xl",
+  "8xl": "text-8xl",
 };
 
 /** 各段階の px（SVG の座標計算や、文字の大きさに比例する寸法に使う） */
@@ -35,4 +39,6 @@ export const TEXT_PX: Record<TextSize, number> = {
   "4xl": 54,
   "5xl": 72,
   "6xl": 90,
+  "7xl": 135,
+  "8xl": 180,
 };

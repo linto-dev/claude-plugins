@@ -26,6 +26,7 @@ import {
 import type { Script, TimedStep } from "./step";
 import {
   buildTimeline,
+  chapterPositions,
   type PlanEntry,
   type VideoMeta,
   type VoiceSeconds,
@@ -41,7 +42,8 @@ export const createKit = <const P extends readonly PlanEntry[]>(o: {
 }) => {
   type K = P[number]["key"];
   const steps = withVoice(o.script, o.voiceSeconds);
-  /** SceneFrame やシーンの型に渡す値（見出し・台本・音声・段階） */
+  const chapters = chapterPositions(o.plan, o.meta);
+  /** SceneFrame やシーンの型に渡す値（見出し・台本・音声・段階・章の位置） */
   const frameOf = (key: K): Frame => {
     const p = o.plan.find((x) => x.key === key);
     if (!p) throw new Error(`plan.ts に ${key} がない`);
@@ -54,6 +56,7 @@ export const createKit = <const P extends readonly PlanEntry[]>(o: {
         o.meta.stages && p.stage
           ? { list: o.meta.stages, current: p.stage }
           : undefined,
+      chapters: chapters[key],
     };
   };
   return { ...o, steps, frameOf };

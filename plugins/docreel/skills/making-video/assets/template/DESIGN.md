@@ -8,6 +8,7 @@
 - [画面の区画](#画面の区画)
 - [className と style の分担](#classname-と-style-の分担)
 - [部品](#部品)
+- [理解を助ける仕掛け](#理解を助ける仕掛け)
 - [色](#色)
 - [文字](#文字)
 - [余白・角丸・影](#余白角丸影)
@@ -44,7 +45,7 @@ Remotion の書き方は、公式の Agent Skills（`npx remotion skills add` �
 
 | 区画 | 位置 | 中身 |
 | --- | --- | --- |
-| 見出し | 上 54・左右 96 | 章の名前（`text-lg`）とシーンの見出し（`text-3xl`）。段階があれば右上 |
+| 見出し | 上 54・左右 96 | 章の名前（`text-lg`）とシーンの見出し（`text-3xl`）。段階と章の位置は右上 |
 | 図（`CONTENT`） | 上 177・下 831・左右 96 | 図・カード・表 |
 | 字幕 | 上 843（区切り線）・下 1026・左右 108 | 字幕（`text-3xl`、長いときは `text-2xl`）。区切り線の 21px 下から書き、2 行に収める（「文字」の「字幕」） |
 
@@ -72,13 +73,54 @@ Remotion の書き方は、公式の Agent Skills（`npx remotion skills add` �
 | 部品 | 場所 | 使うところ |
 | --- | --- | --- |
 | `SceneFrame`・`CONTENT` | `parts/frame.tsx` | すべてのシーンの枠（見出し・字幕・読み上げ） |
-| `TitleScene`・`AgendaScene`・`PointsScene`・`QuestionScene`・`ThinkScene`・`ListScene`・`SourcesScene` | `parts/templates.tsx` | シーンの型 |
+| `TitleScene`・`OpeningScene`・`AgendaScene`・`PointsScene`・`QuestionScene`・`ThinkScene`・`CheckScene`・`ListScene`・`SourcesScene` | `parts/templates.tsx` | シーンの型 |
 | `Rich`・`Mark`・`Blank` | `parts/rich.tsx` | 本文の記法（マーカー・下線・注意の語・等幅・空欄） |
 | `QuoteCard`・`PageTag`・`CodePanel`・`Point`・`Note`・`AnswerCard`・`ThinkTimer` | `parts/cards.tsx` | 引用・コード・要点・説明・正答・考える時間 |
 | `DataTable` | `parts/table.tsx` | 原稿の表の描き直し |
 | `Box`・`Arrow`・`LabeledArrow`・`Place`・`Chip`・`NumTag`・`ToneCard`・`Verdict`・`Glyph` | `parts/graphics.tsx` | 図の箱・矢印・位置指定・チップ・判定・アイコン |
+| `ChapterRail`・`UpNext` | `parts/nav.tsx` | 章の位置（`SceneFrame` が出す）・次の章の札 |
+| `Reveal`・`OpenQuestion` | `parts/reveal.tsx` | 伏せて後で見せる・動画が答える問いの札 |
+| `Compare`・`NgOk`・`Wipe` | `parts/compare.tsx` | 観点をそろえて並べる・よくない例からよい例へ・前と後の入れ替え |
+| `Camera`・`focusOf`・`StatFocus` | `parts/focus.tsx` | 図の一部に寄る・指す要素だけの強調・主題の数字 |
 
 新しい見た目が要るときは、`npx shadcn add <name>` で部品を足し、`src/components/ui/` の各ファイルの頭に書いた「動画向けに変えた点」を同じように当てる（`transition`・`hover:`・`focus-visible:` を外す、`font-medium` を `font-bold` にする）。アイコンは Hugeicons（`@hugeicons/core-free-icons` を `<Glyph icon={…} />` で使う）。
+
+## 理解を助ける仕掛け
+
+長い解説動画（10 分〜1 時間）で、見る人が今どこにいて、何を見ればよいかを分かるようにする部品。見続けてもらうための仕掛け（一定の間隔で画面を変える・効果音・点滅）は使わず、理解を助けるものだけを置く。どの部品も時間を持たない。シーンが `useSteps()` の `p`・`between`・`only` で進み（0→1）を渡す。
+
+### 今どこかを示す
+
+- `plan.ts` で `mark` を付けたシーン（章の頭）が 3 つ以上ある動画では、`SceneFrame` が右上に章の位置（`ChapterRail`。「2 / 5」と章の数だけの帯）を出す。段階（`VIDEO.stages`）があれば、その下に出す。出さないなら `VIDEO.chapterRail: false`、章が 2 つ以下でも出すなら `true`
+- 章の頭では、見出しの章の名前が黒地の札になり、右上の今の章の帯が左から満ちる。切り替えの `slide` と合わせて、章が変わったことを示す
+- 章の終わりは、次の章で何をするかを字幕で予告し、そのステップで `UpNext` を出す（次の章の名前は `frame.chapters?.next`）
+- 動画全体の進み具合の帯は作らない。YouTube のプレーヤーの再生位置のバーと重なる。一定の速さで進む帯は、途中で離れる人を減らさなかった（Web の調査票での研究）
+
+### 問いと答え
+
+- 答えはすぐに見せず、予想させてから見せる（`Reveal`）。問いを出すステップの台本に `hold` を付けて考える間を置き、次のステップで `p` を渡す。答える前に考えると、予想が外れても答えを覚えやすい
+- 動画や章が答える問いは、`OpenQuestion` の札にして、答えるシーンまで同じ位置に置く。答えたステップで `answered` を渡す
+- 章の終わりに、`CheckScene` で確認の問いを置ける。思い出す練習は覚えを強め、長い動画の途中で注意がそれるのも減らす。答えの前に考える間（`hold`）を必ず置く
+- 動画の頭（表紙の次）に、`OpeningScene` で答える問いと、見終えるとできることを示せる。冒頭の数秒で何の動画かが分からないと、見る人は離れやすい
+
+### 比べる
+
+- 2 つの違いは、同じ観点の行で並べる（`Compare`）。対応する要素を同じ行にそろえると、目で行き来する量が減る
+- よくない例からよい例へは `NgOk`。緑（よい例）は、見せるステップまで出さない
+- 同じ図の前と後は、並べずに同じ場所で入れ替える（`Wipe`）。変わった所だけが動くので、違いが目に付く
+
+### 注目させる
+
+- 字幕が指す要素だけを強調し、ほかの文字を muted に寄せる（`focusOf`）。強調は絞って使う。全部を強調すると、どれも目立たない
+- 図の一部に寄る（`Camera`）のは、細部を読ませるときだけ。倍率は 1.3 倍まで（`max` で 1.6 倍まで上げられる）。寄ったら、その話を終えるまで留め、引いてから次の話に進む。寄っている間は枠の外が見えないので、比べる相手は枠の中に入れる
+- 主題の数字は `StatFocus` で大きく見せ、出典を `note` に書く。目を引くためだけの数字・集中線・数字の点滅は使わない
+
+### 使わない仕掛け
+
+- 効果音・BGM: 解説の声と重なり、覚えた量も応用する力も下がった実験がある。音は読み上げだけにする
+- 点滅: 1 秒に 3 回を超えて光らせない（WCAG 2.3.1）。注目させるのに点滅は使わない
+- 一定の間隔で画面を変える仕掛け（数秒ごとの切り替え・割り込みのカード）: 中身と関係のない変化は、注意を本題からそらす
+- 早送りのモンタージュ・速いカウントダウン: 読み切れない速さで動く文字は、理解の妨げになる
 
 ## 色
 
@@ -138,6 +180,7 @@ Remotion の書き方は、公式の Agent Skills（`npx remotion skills add` �
   | `text-3xl` | 45px | シーンの見出し・字幕 |
   | `text-4xl` | 54px | 正答 |
   | `text-5xl`・`text-6xl` | 72px・90px | 表紙の題 |
+  | `text-7xl`・`text-8xl` | 135px・180px | 主題の数字（`StatFocus` だけ） |
 
 - 行の高さは、日本語の本文が `leading-relaxed`、見出しが `leading-snug`
 - 日本語は文節の境目で折り返す。BudouX で境目に `<wbr>` を入れ、`break-phrase` で `<wbr>`・空白・句読点の後でだけ改行させる（`src/lib/phrase.tsx` の `Phrase`。`Rich` は自動で使う）。CSS の `word-break: auto-phrase` は使わない（Chrome の版で区切り方が変わる）
@@ -199,6 +242,8 @@ Remotion の書き方は、公式の Agent Skills（`npx remotion skills add` �
 ## 動き
 
 - 出てくる動きは、不透明度と小さな移動（12〜24px）の組み合わせにする。大きく飛び込む動きや回転は使わない
+- 拡大は `Camera`（1.3 倍まで）だけにする。大きな拡大や速い拡大は、乗り物酔いのような症状を招きやすい（「理解を助ける仕掛け」の「注目させる」）
+- ぼかし（`filter: blur()`）は、`Reveal` が見せる途中だけかける。止まっている間に残すと、書き出しが遅くなる
 - 1 つのステップで動かすのは、字幕が指しているものだけにする。前のステップの要素は、そのまま残すか、文字の色を muted に寄せる（「色」の薄く見せるとき）。消すときは `between()`・`only()` で消しきる
 - 字幕が先に出て、図はそれに少し遅れて（0.1〜0.3 秒）動く
 - 章の頭は `slide`、ほかのシーンの切り替えは `fade`（`src/lib/video.tsx`）
@@ -220,4 +265,6 @@ Remotion の書き方は、公式の Agent Skills（`npx remotion skills add` �
 - Tailwind の preflight で `box-sizing: border-box` になる。幅に余白と枠線が含まれるので、文字が収まらないときは幅を広げる
 - `Rich` の `__…__`（下線）の中に `{{…}}`（マーカー）は書けない。下線を分けて書く
 - 意図して文字に重ねる飾り（取り消し線など）は、`npm run check-layout` に「線が文字にかかる」と言われる。その要素に `{...LAYOUT_IGNORE}`（`src/lib/layout.ts`）を付ける。範囲の囲み（破線）の縁に地のあるラベルを載せるのはよい（検査も指摘しない）
+- `Camera` の中の図も、ほかと同じく画面の座標（1920×1080）で書く。寄っていないときは枠で切らないので、`CONTENT` の外にはみ出した図は、寄っていないステップの検査で指摘される。寄っている間は、枠の外の文字・箱・線を検査しない
+- `Wipe` の `before` と `after` は、同じ位置・同じ大きさで描く（違う所だけが入れ替わって見える）。入れ替えの途中は検査しない（検査はステップの動きが落ち着いた時点を描く）
 - 読み込むだけで効くファイル（`src/lib/fonts.ts` のような副作用の import）を足すときは、`package.json` の `sideEffects` に足す。足さないと、書き出しのバンドルで消える（Studio では消えないので気付きにくい）

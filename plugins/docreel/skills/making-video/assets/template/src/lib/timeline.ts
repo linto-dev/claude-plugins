@@ -17,6 +17,11 @@ export type VideoMeta = {
   readonly stages?: readonly string[];
   /** 概要欄に足す行（正答の出どころなど） */
   readonly notes?: readonly string[];
+  /**
+   * 右上に章の位置（「2 / 5」と章の数だけの帯）を出すか。省略すると、章（mark を付けたシーン）が
+   * RAIL_MIN_CHAPTERS 以上の動画で出す。false で出さない
+   */
+  readonly chapterRail?: boolean;
 };
 
 /** シーン 1 つぶんの計画（plan.ts の PLAN の 1 行） */
@@ -87,6 +92,50 @@ export const buildTimeline = <P extends PlanEntry>(
     return scene;
   });
   return { scenes, total: at, transition };
+};
+
+/** 章の位置を自動で出す、章の数の下限（目次のシーンを置く目安と同じ） */
+export const RAIL_MIN_CHAPTERS = 3;
+
+/** シーンから見た章の位置。章は mark を付けたシーンから、次に mark を付けたシーンの前まで */
+export type ChapterPos = {
+  /** 今の章の番号（1 始まり）。最初の mark より前のシーン（表紙・目次など）は 0 */
+  readonly index: number;
+  /** 章の数（mark を付けたシーンの数） */
+  readonly total: number;
+  /** 章の名前（各章の頭のシーンの chapter） */
+  readonly names: readonly string[];
+  /** 章の頭のシーンか（mark を付けたシーン） */
+  readonly start: boolean;
+  /** 次の章の名前。最後の章では undefined */
+  readonly next?: string;
+  /** 右上に章の位置を出すか（VIDEO.chapterRail と章の数で決まる。章より前のシーンでは出さない） */
+  readonly rail: boolean;
+};
+
+/** 各シーンの章の位置（シーンのキー → 位置） */
+export const chapterPositions = (
+  plan: readonly PlanEntry[],
+  meta: VideoMeta,
+): Record<string, ChapterPos> => {
+  const names = plan.filter((p) => p.mark).map((p) => p.chapter);
+  const total = names.length;
+  const show = meta.chapterRail ?? total >= RAIL_MIN_CHAPTERS;
+  let index = 0;
+  return Object.fromEntries(
+    plan.map((p) => {
+      if (p.mark) index++;
+      const pos: ChapterPos = {
+        index,
+        total,
+        names,
+        start: Boolean(p.mark),
+        next: names[index],
+        rail: show && index > 0,
+      };
+      return [p.key, pos];
+    }),
+  );
 };
 
 /**

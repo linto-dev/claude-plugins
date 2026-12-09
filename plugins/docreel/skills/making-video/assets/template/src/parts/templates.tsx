@@ -6,12 +6,14 @@ import { Card } from "@/components/ui/card";
 import { Item, ItemContent, ItemGroup, ItemMedia } from "@/components/ui/item";
 import { ramp, type StepApi, useSteps } from "@/lib/anim";
 import { LAYOUT_PLACEHOLDER, layoutArea } from "@/lib/layout";
+import { mixColor } from "@/lib/palette";
 import { Phrase } from "@/lib/phrase";
 import { stepFrames } from "@/lib/timing";
 import { cn } from "@/lib/utils";
 import { AnswerCard, PageTag, ThinkTimer } from "./cards";
 import { CONTENT, Narration, SceneFrame, type SceneFrameProps } from "./frame";
-import { Chip, NumTag } from "./graphics";
+import { Chip, NumTag, Verdict } from "./graphics";
+import { Reveal } from "./reveal";
 import { Rich } from "./rich";
 
 export type Frame = Omit<SceneFrameProps, "children">;
@@ -122,6 +124,239 @@ export const AgendaScene: React.FC<{
           );
         })}
       </ItemGroup>
+    </SceneFrame>
+  );
+};
+
+// ───────── 冒頭の約束 ─────────
+// 動画の頭（表紙の次）で、この動画が答える問い（question）と、見終えるとできること（outcomes）を示す。
+// 冒頭の数秒で「何の動画か」が分からないと、見る人は離れやすい。長い動画では、章立て（chaptersStep で
+// plan.ts の章の名前を出す）も添えると、どこまで見ればよいかの見通しになる。目次の AgendaScene を続けるなら章立ては省く。
+export const OpeningScene: React.FC<{
+  frame: Frame;
+  question: string;
+  outcomes: readonly ListItem[];
+  questionLabel?: string;
+  outcomesLabel?: string;
+  /** 章立てを出すステップ。省略すると出さない */
+  chaptersStep?: number;
+}> = ({
+  frame,
+  question,
+  outcomes,
+  questionLabel = "この動画で答える問い",
+  outcomesLabel = "見終えると",
+  chaptersStep,
+}) => {
+  const { p } = useSteps(frame.steps);
+  const names = frame.chapters?.names ?? [];
+  const chapters = chaptersStep !== undefined && names.length > 0;
+  const q = p(0, 0.13, 0.53);
+  return (
+    <SceneFrame {...frame}>
+      <Card
+        className="absolute flex-row items-start gap-6 px-9 py-6 ring-3 ring-primary"
+        style={{
+          left: CONTENT.left,
+          right: CONTENT.left,
+          top: CONTENT.top + 3,
+          opacity: q,
+          translate: `0 ${(1 - q) * 12}px`,
+        }}
+      >
+        <Verdict kind="unknown" size={54} />
+        <div className="flex flex-col gap-1">
+          <div className="text-lg font-bold text-muted-foreground">
+            {questionLabel}
+          </div>
+          <div className="text-3xl leading-snug font-bold break-phrase">
+            <Rich text={question} />
+          </div>
+        </div>
+      </Card>
+      <div
+        className="absolute flex flex-col gap-3"
+        style={{
+          left: CONTENT.left,
+          top: CONTENT.top + 228,
+          width: chapters ? 1020 : 1728,
+        }}
+      >
+        <div
+          className="text-xl font-bold text-muted-foreground"
+          style={{ opacity: p(outcomes[0]?.step ?? 1, 0, 0.4) }}
+        >
+          {outcomesLabel}
+        </div>
+        {outcomes.map((it, i) => {
+          const show = p(it.step, 0.13 + i * 0.1, 0.47);
+          return (
+            <div
+              key={it.text}
+              className="flex items-start gap-4"
+              style={{ opacity: show, translate: `0 ${(1 - show) * 12}px` }}
+            >
+              <NumTag size="base">{i + 1}</NumTag>
+              <div className="text-2xl leading-normal font-bold break-phrase">
+                <Rich text={it.text} />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {chapters ? (
+        <div
+          className="absolute flex flex-col gap-2"
+          style={{
+            left: 1200,
+            right: CONTENT.left,
+            top: CONTENT.top + 228,
+            opacity: p(chaptersStep, 0.13, 0.47),
+          }}
+        >
+          <div className="text-xl font-bold text-muted-foreground">章立て</div>
+          {/* 章の名前（plan.ts の chapter）は番号を含むので、番号を足さない */}
+          {names.map((name) => (
+            <div key={name} className="text-xl font-bold break-phrase">
+              <Phrase text={name} />
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </SceneFrame>
+  );
+};
+
+// ───────── 確認の問い ─────────
+// 章の終わりなどで、いま説明したことを思い出させる問い。問い → 考える時間（answerStep の 1 つ前のステップの hold 秒）→ 答え。
+// choices を渡すと選択肢を並べ、answerStep で正しい選択肢（answer の番号）に緑の ✓ を付けてほかを沈める。
+// choices が無ければ、answer（文）を伏せた札に入れて answerStep で見せる。why は答えと一緒に出す一言の理由。
+// 思い出そうとすること自体が記憶を強める（答えを見る前に考える間を必ず置く）。正答の色（緑）は answerStep まで出さない。
+export const CheckScene: React.FC<{
+  frame: Frame;
+  question: string;
+  answerStep: number;
+  choices?: readonly string[];
+  /** choices があれば正しい選択肢の番号（0 始まり）、無ければ答えの文 */
+  answer: number | string;
+  why?: string;
+  tag?: string;
+  /** ほかに重ねるもの（章の終わりの UpNext など） */
+  extra?: (api: StepApi) => React.ReactNode;
+}> = ({
+  frame,
+  question,
+  answerStep,
+  choices,
+  answer,
+  why,
+  tag = "確認",
+  extra,
+}) => {
+  const api = useSteps(frame.steps);
+  const { p, at, fps } = api;
+  const prev = frame.steps[answerStep - 1];
+  const hold = prev ? Math.round((prev.hold ?? 0) * fps) : 0;
+  const shown = p(answerStep, 0.2, 0.53);
+  const width = hold > 0 ? 1440 : 1728;
+  return (
+    <SceneFrame {...frame}>
+      <Card
+        className="absolute flex-row items-start gap-6 px-9 py-6"
+        style={{
+          left: CONTENT.left,
+          right: CONTENT.left,
+          top: CONTENT.top + 3,
+          opacity: p(0, 0.13, 0.53),
+        }}
+      >
+        <NumTag size="xl">{tag}</NumTag>
+        <div className="text-2xl leading-normal font-bold break-phrase">
+          <Rich text={question} />
+        </div>
+      </Card>
+      <div
+        className="absolute flex flex-col gap-3"
+        style={{ left: CONTENT.left, top: CONTENT.top + 186, width }}
+      >
+        {choices ? (
+          <ItemGroup className="gap-3">
+            {choices.map((c, i) => {
+              const right = i === answer;
+              const show = p(0, 0.47 + i * 0.13, 0.47);
+              return (
+                <Item
+                  key={c}
+                  variant="outline"
+                  className={cn(
+                    "flex-nowrap items-center gap-4 px-6 py-3",
+                    right &&
+                      shown > 0.5 &&
+                      "border-figure-green ring-3 ring-figure-green",
+                  )}
+                  style={{
+                    opacity: show,
+                    color: right
+                      ? undefined
+                      : mixColor(
+                          "var(--muted-foreground)",
+                          shown,
+                          "var(--foreground)",
+                        ),
+                  }}
+                >
+                  <ItemMedia>
+                    <NumTag size="base">{String.fromCharCode(65 + i)}</NumTag>
+                  </ItemMedia>
+                  <ItemContent className="text-2xl leading-normal font-bold break-phrase">
+                    <div>
+                      <Rich text={c} />
+                    </div>
+                  </ItemContent>
+                  {right ? (
+                    <span className="shrink-0" style={{ opacity: shown }}>
+                      <Verdict kind="ok" size={45} />
+                    </span>
+                  ) : null}
+                </Item>
+              );
+            })}
+          </ItemGroup>
+        ) : (
+          <Reveal p={shown} hint="思い出してから続きを" className="self-start">
+            <AnswerCard p={1} label="答え" size="2xl">
+              <Rich text={String(answer)} />
+            </AnswerCard>
+          </Reveal>
+        )}
+        {why ? (
+          <div
+            className="text-xl leading-normal font-bold break-phrase text-muted-foreground"
+            style={{ opacity: shown }}
+          >
+            <Rich text={why} />
+          </div>
+        ) : null}
+      </div>
+      {hold > 0 ? (
+        // 考える時間は、答えを出すステップで消す（0 のまま残すと、次の札と重なる）
+        <div
+          className="absolute"
+          style={{
+            right: CONTENT.left + 15,
+            top: 450,
+            opacity: 1 - p(answerStep, 0, 0.4),
+          }}
+        >
+          <ThinkTimer
+            frame={api.frame}
+            fps={fps}
+            from={at(answerStep) - hold}
+            dur={hold}
+          />
+        </div>
+      ) : null}
+      {extra ? extra(api) : null}
     </SceneFrame>
   );
 };
