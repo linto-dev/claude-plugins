@@ -17,6 +17,7 @@
     "cc-cli-reference": "https://code.claude.com/docs/en/cli-reference.md",
     "cc-permission-modes": "https://code.claude.com/docs/en/permission-modes.md",
     "cc-permissions": "https://code.claude.com/docs/en/permissions.md",
+    "cc-auto-mode-config": "https://code.claude.com/docs/en/auto-mode-config.md",
     "cc-model-config": "https://code.claude.com/docs/en/model-config.md",
     "cc-env-vars": "https://code.claude.com/docs/en/env-vars.md",
     "cc-errors": "https://code.claude.com/docs/en/errors.md",
@@ -84,6 +85,16 @@
       "used_in": ["plugins/shipstack/bin/shipstack"],
       "verify": "shipstack の試験（--settings の中身）と、2026-11-18 に 2.1.327 で、--settings の落ちるフックがコマンドを止めたこと",
       "verified": "2.1.327（2026-11-18、実測）"
+    },
+    {
+      "id": "auto-mode-settings-flag",
+      "claim": "--settings の autoMode（environment・allow・hard_deny。各リストに \"$defaults\" を入れると既定の規則を残す）を auto mode の分類器が読み、hard_deny は無条件に止める。プロジェクトの .claude/settings.json の autoMode は読まない。shipstack はこれでワーカーにクラウドを読むだけにさせ、「クラウドの CLI」のアカウントを読んでよいと伝える",
+      "documented": true,
+      "pages": ["cc-auto-mode-config", "cc-permission-modes"],
+      "keywords": ["autoMode", "hard_deny", "$defaults", ["autoMode", "--settings"], ["autoMode", "project settings"]],
+      "used_in": ["plugins/shipstack/bin/shipstack", "plugins/shipstack/docs/cli.md"],
+      "verify": "claude --settings '{\"autoMode\": {\"environment\": [\"$defaults\", \"<目印>\"]}}' auto-mode config の出力に目印が出るか",
+      "verified": "2.1.340（2026-12-09、実測）"
     },
     {
       "id": "cli-session-resume",

@@ -74,6 +74,7 @@ README = """# demo
 | `{{{{ADR のディレクトリ}}}}` | `docs/adr/` |
 | `{{{{許可するコマンド}}}}` | なし |
 | `{{{{E2E}}}}` | なし（E2E が無い） |
+| `{{{{クラウドの CLI}}}}` | なし（クラウドを読まない） |
 
 ## 機能の PR の本文
 
@@ -1025,10 +1026,67 @@ class RunTest(Fixture):
         argv = self.worker_calls()[0]["argv"]
         settings = json.loads(argv[argv.index("--settings") + 1])
         self.assertEqual(settings["permissions"], {"allow": ["Bash(gh pr edit * --add-label preview)", "Bash(gh pr view *)"]})
-        self.assertEqual(list(settings), ["permissions", "hooks", "ultracode", "disableAllHooks"])
+        self.assertEqual(list(settings), ["permissions", "hooks", "ultracode", "disableAllHooks", "autoMode"])
         self.assertEqual(argv[-2:], ["--add-dir", str(self.plan)])  # --add-dir は値をいくつでも取るので最後のまま
         dry = self.run_plan("--dry-run")
         self.assertIn("--settings '{\"permissions\"", dry.stdout)
+
+    def set_cloud(self, cell: str) -> None:
+        readme = self.plan / "README.md"
+        row = "| `{{クラウドの CLI}}` | なし（クラウドを読まない） |"
+        text = readme.read_text(encoding="utf-8")
+        self.assertIn(row, text)
+        readme.write_text(text.replace(row, f"| `{{{{クラウドの CLI}}}}` | {cell} |"), encoding="utf-8")
+
+    def test_workers_are_told_to_keep_the_cloud_read_only(self):
+        proc = self.run_plan("--once")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        argv = self.worker_calls()[0]["argv"]
+        settings = json.loads(argv[argv.index("--settings") + 1])
+        # 「クラウドの CLI」が無くても、クラウドへの書き込みは分類器が止める
+        self.assertEqual(settings["autoMode"], {"hard_deny": ["$defaults", load_shipstack().CLOUD_HARD_DENY]})
+
+    def test_the_cloud_cli_is_passed_to_the_classifier_as_written(self):
+        """「クラウドの CLI」は形を決めず、書かれたまま分類器に「読んでよいアカウント」として渡す。"""
+        self.set_cloud("`wrangler --profile demo`、`aws --profile readonly`")
+        proc = self.run_plan("--once")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("ワーカーが読むクラウドの CLI（書き込みは auto mode の分類器が止める）: "
+                      "`wrangler --profile demo`、`aws --profile readonly`", proc.stdout)
+        argv = self.worker_calls()[0]["argv"]
+        auto = json.loads(argv[argv.index("--settings") + 1])["autoMode"]
+        self.assertEqual((auto["environment"][0], auto["allow"][0], auto["hard_deny"][0]), ("$defaults",) * 3)
+        self.assertIn("`wrangler --profile demo`、`aws --profile readonly`", auto["environment"][1])
+        self.assertIn("`wrangler --profile demo`、`aws --profile readonly`", auto["allow"][1])
+        self.assertTrue(self.history()[0]["ok"])
+
+    def test_a_worker_that_needs_a_login_resumes_after_it(self):
+        """ワーカーの途中でクラウドの CLI がログインを求めたら、ワーカーは --status login で結果ファイルを書いて終える。指揮役は
+        ログインを CLI ごとに確かめず、人を待つ（端末が無ければ止まる）。打ち直すと同じ会話を続きから再開し、失敗としては数えない。"""
+        proc = self.run_plan("--once", env={"FAKE_CLAUDE_LOGIN": "demo-p1"})
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertIn("■ demo-p1 が、ログインが要るとして止まりました: gcloud: Reauthentication failed", proc.stdout)
+        self.assertIn("ログインしてから同じコマンドを打ち直すと、demo-p1 の会話の続きから再開します", proc.stdout)
+        active = json.loads((self.plan / ".runs" / "active.json").read_text())
+        self.assertTrue(active["login"])
+        self.assertFalse((self.plan / ".runs" / "demo-p1.json").exists())
+        again = self.run_plan("--once", env={"FAKE_CLAUDE_LOGIN": "demo-p1"})
+        self.assertEqual(again.returncode, 0, again.stdout + again.stderr)
+        self.assertIn("↻ ログインが済んだので、demo-p1（implementing-plan-phase）の会話を続きから再開します（1 回目）", again.stdout)
+        history = self.history()
+        self.assertEqual([(h["name"], h["ok"], h.get("login", False)) for h in history],
+                         [("demo-p1", False, True), ("demo-p1", True, False)])
+        calls = self.worker_calls()
+        self.assertIn(history[0]["session_id"], calls[1]["argv"][calls[1]["argv"].index("--resume") + 1])
+        self.assertTrue(calls[1]["prompt"].startswith("（指揮役より）クラウドの CLI のログインを、人が済ませました。"), calls[1]["prompt"])
+        self.assertFalse((self.plan / ".runs" / "active.json").exists())
+        self.assertEqual(load_shipstack().recent_failures(history[:1], "demo-p1"), 0)
+
+    def test_a_login_result_needs_a_reason(self):
+        code, out = self.shipstack("result", str(self.plan), "--name", "demo-p1", "--skill", "implementing-plan-phase",
+                                   "--status", "login", "--summary", "x")
+        self.assertEqual(code, 1)
+        self.assertIn("--stopped-reason に、ログインを求めた CLI", out["error"])
 
     def test_a_single_rule_without_list(self):
         self.add_allow_rules("`Bash(gh pr view *)`")
@@ -1515,6 +1573,27 @@ class CheckPlanTest(Fixture):
             self.assertIn(expected, warnings)
         self.assertEqual(out["assumptions"], ["#1 既定は日本語"])
         self.assertNotIn("gh auth login", warnings)  # 資格情報の入力が要る作業は人の作業のまま
+
+    def test_cloud_cli(self):
+        """「クラウドの CLI」は形を決めない（CLI の名前もフラグも確かめない）。無い計画は動くが、注意を出す。"""
+        row = "| `{{クラウドの CLI}}` | なし（クラウドを読まない） |"
+        module = load_shipstack()
+        self.assertEqual(module.Plan(str(self.plan)).cloud_cli, "")
+        for cell, expected in [("`wrangler --profile work`", "wrangler --profile work"),
+                               ("`aws --profile prod`、gcloud（構成は default）", "`aws --profile prod`、gcloud（構成は default）")]:
+            with self.subTest(cell=cell):
+                self.tearDown()
+                self.setUp()
+                self.edit("README.md", row, f"| `{{{{クラウドの CLI}}}}` | {cell} |")
+                code, out = self.check()
+                self.assertEqual((code, out["problems"]), (0, []), out)
+                self.assertEqual(module.Plan(str(self.plan)).cloud_cli, expected)
+        self.tearDown()
+        self.setUp()
+        self.edit("README.md", "\n" + row, "")
+        code, out = self.check()
+        self.assertEqual(code, 0, out)
+        self.assertTrue(any("「クラウドの CLI」の欄がありません" in w for w in out["warnings"]), out["warnings"])
 
     def test_a_dropped_requirement_is_a_problem(self):
         """要件定義書の完了の条件を、機能の PR の本文に写し忘れたら指揮役を動かさない。"""
