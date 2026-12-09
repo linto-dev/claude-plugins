@@ -13,4 +13,7 @@ Config.setRspack(true);
 Config.setVideoImageFormat("jpeg");
 Config.setOverwriteOutput(true);
 Config.setConcurrency(RENDER_CONCURRENCY);
+// ブラウザは scripts/load.ts の chromeMode() と同じ環境変数で選ぶ（画面が無い macOS では chrome-for-testing）
+if (process.env.DOCREEL_CHROME_MODE === "chrome-for-testing")
+  Config.setChromeMode("chrome-for-testing");
 Config.overrideBundlerConfig(withProjectBundler);

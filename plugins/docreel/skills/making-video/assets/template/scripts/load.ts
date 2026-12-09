@@ -16,6 +16,54 @@ import { withProjectBundler } from "./bundle.ts";
 
 export const ROOT = path.resolve(import.meta.dirname, "..");
 
+/** 書き出しと配置の検査に使うブラウザを選ぶ環境変数 */
+const CHROME_MODE_ENV = "DOCREEL_CHROME_MODE";
+type ChromeMode = "headless-shell" | "chrome-for-testing";
+
+/**
+ * 書き出しと配置の検査に使うブラウザ（Remotion の chromeMode）。既定は Chrome Headless Shell（速い）。
+ * DOCREEL_CHROME_MODE=chrome-for-testing で Chrome for Testing にする（蓋を閉じたまま動かすとき）。書き出しは約 5 倍、
+ * 配置の検査は約 2 倍遅い（初回に node_modules/.remotion/ へ落とす。展開して約 390 MB）。selectComposition・renderMedia・renderFrames に渡す
+ */
+export const chromeMode = (): ChromeMode => {
+  const v = process.env[CHROME_MODE_ENV];
+  if (!v || v === "headless-shell") return "headless-shell";
+  if (v === "chrome-for-testing") return v;
+  console.error(
+    `${CHROME_MODE_ENV} は headless-shell か chrome-for-testing にしてください（今の値: ${v}）。`,
+  );
+  process.exit(1);
+};
+
+/**
+ * ブラウザがページを読み込めずに止まったとき（root の読み込みの待ちが時間切れ）、理由と直し方を出して終える。
+ * macOS で画面が無いとき（MacBook の蓋を閉じ、外部ディスプレイも無いとき）、Remotion の Chrome Headless Shell
+ * はこうなる（Remotion 4.0.547・Chrome 158 で、蓋を閉じていた間に起きた。同じ間、インストール済みの Chrome は止まらなかった。
+ * Chrome for Testing は同じく画面を持つ Chrome なので切り替え先にしたが、蓋を閉じた状態ではまだ試していない）。ほかの失敗はそのまま投げる
+ */
+export const withBrowserHint = async <T>(task: Promise<T>): Promise<T> => {
+  try {
+    return await task;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!/root component to load/.test(message)) throw error;
+    console.error(
+      [
+        "ブラウザがページを読み込めずに止まりました（root の読み込みの待ちが時間切れ）。",
+        chromeMode() === "headless-shell" && process.platform === "darwin"
+          ? [
+              "macOS では、画面が無い状態（MacBook の蓋を閉じ、外部ディスプレイも無い）だと、Chrome Headless Shell がこうなることがあります。",
+              "- 蓋を開けて（外部ディスプレイをつないで）、もう一度動かす",
+              `- 蓋を閉じたまま動かすなら、${CHROME_MODE_ENV}=chrome-for-testing を付けて動かす（書き出しは約 5 倍遅い。初回に Chrome for Testing を落とす）`,
+            ].join("\n")
+          : "ブラウザのログを見るには、Remotion の CLI に --log=verbose を付けて同じコンポジションを動かす（npx remotion compositions src/index.ts --log=verbose）。",
+        `元のエラー: ${message.split("\n")[0]}`,
+      ].join("\n"),
+    );
+    process.exit(1);
+  }
+};
+
 /**
  * 書き出し・配置の検査のために、プロジェクトをバンドルする（remotion.config.ts と同じ rspack と別名・Tailwind）。
  * public/ は写さずにリンクする（読み上げの音声が数百 MB あり、写すと遅い）。

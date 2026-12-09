@@ -5,6 +5,7 @@
 // 文字どうしの重なり・線や箱の縁にかかる文字・21px 未満の文字・字体の読み込み・仮のシーン。
 // 指摘があれば終了コード 1。全部の指摘は out/layout-<slug>.json に書く。
 // --save を付けると、指摘のあったフレームを out/layout/<slug>/<シーン>-<ステップ>.jpg に残す（見ないと直し方が分からないときだけ）。
+// MacBook の蓋を閉じたまま（画面が無いまま）動かすときは、DOCREEL_CHROME_MODE=chrome-for-testing を付ける（scripts/load.ts の chromeMode）。
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { renderFrames, selectComposition } from "@remotion/renderer";
@@ -18,7 +19,13 @@ import {
 } from "../src/lib/layout.ts";
 import { buildTimeline } from "../src/lib/timeline.ts";
 import { stepFrames, stepStarts } from "../src/lib/timing.ts";
-import { bundleProject, loadVideo, ROOT } from "./load.ts";
+import {
+  bundleProject,
+  chromeMode,
+  loadVideo,
+  ROOT,
+  withBrowserHint,
+} from "./load.ts";
 
 const args = process.argv.slice(2);
 const save = args.includes("--save");
@@ -67,12 +74,15 @@ const frames = [...new Set(samples.map((s) => s.frame))].sort((a, b) => a - b);
 const started = Date.now();
 const serveUrl = await bundleProject();
 const inputProps = { [LAYOUT_PROP]: true };
-const composition = await selectComposition({
-  serveUrl,
-  id: v.slug,
-  inputProps,
-  logLevel: "error",
-});
+const composition = await withBrowserHint(
+  selectComposition({
+    serveUrl,
+    chromeMode: chromeMode(),
+    id: v.slug,
+    inputProps,
+    logLevel: "error",
+  }),
+);
 if (composition.durationInFrames !== timeline.total)
   console.warn(
     `動画の長さ（${composition.durationInFrames}f）と計算（${timeline.total}f）が違います。voice.ts と script.ts を確かめてください。`,
@@ -80,29 +90,32 @@ if (composition.durationInFrames !== timeline.total)
 
 const reports = new Map<number, LayoutIssue[]>();
 const buffers = new Map<number, Buffer>();
-await renderFrames({
-  composition,
-  serveUrl,
-  inputProps,
-  frames,
-  outputDir: null,
-  imageFormat: "jpeg",
-  jpegQuality: 70,
-  scale: save ? 0.5 : 0.25,
-  muted: true,
-  concurrency: RENDER_CONCURRENCY,
-  logLevel: "error",
-  onStart: () => {},
-  onFrameUpdate: () => {},
-  onFrameBuffer: (buffer, frame) => {
-    if (save) buffers.set(frame, buffer);
-  },
-  onBrowserLog: (log) => {
-    if (!log.text.startsWith(LAYOUT_LOG)) return;
-    const r = JSON.parse(log.text.slice(LAYOUT_LOG.length)) as LayoutReport;
-    reports.set(r.frame, r.issues);
-  },
-});
+await withBrowserHint(
+  renderFrames({
+    chromeMode: chromeMode(),
+    composition,
+    serveUrl,
+    inputProps,
+    frames,
+    outputDir: null,
+    imageFormat: "jpeg",
+    jpegQuality: 70,
+    scale: save ? 0.5 : 0.25,
+    muted: true,
+    concurrency: RENDER_CONCURRENCY,
+    logLevel: "error",
+    onStart: () => {},
+    onFrameUpdate: () => {},
+    onFrameBuffer: (buffer, frame) => {
+      if (save) buffers.set(frame, buffer);
+    },
+    onBrowserLog: (log) => {
+      if (!log.text.startsWith(LAYOUT_LOG)) return;
+      const r = JSON.parse(log.text.slice(LAYOUT_LOG.length)) as LayoutReport;
+      reports.set(r.frame, r.issues);
+    },
+  }),
+);
 
 // シーンごとに、同じ指摘は最初に出たステップだけにまとめる
 type Finding = LayoutIssue & { key: string; step: number; frame: number };
