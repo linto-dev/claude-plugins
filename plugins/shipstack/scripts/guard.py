@@ -12,9 +12,6 @@ find -exec が動かすコマンド。xargs と find -exec が足す引数は読
 を、それらで動かすことも止める。一重引用符の中（コミットメッセージなど）と、引用符の付いた区切りのヒアドキュメント
 （<<'EOF'）の本文は、bash も動かさないので見ない。
 
-クラウドの CLI（wrangler・gcloud・bq・gsutil）は読むだけにする。読む形と分かるもの（一覧・詳細・ログ・SELECT だけの
-問い合わせ）と手元のエミュレーターだけを通し、書き込み・ログイン・資格情報を出す操作と、読む形と分からないものは止める。
-
 これは間違いを止めるためのもので、わざと回り込む相手を防ぐものではない。変数で組み立てたコマンドの名前（$GIT push）、
 シェルに渡すスクリプトのファイルと標準入力（bash x.sh、… | bash）は読まない。
 
@@ -72,20 +69,15 @@ GH_CHECKED = {"pr", "api", "repo", "release", "workflow", "secret", "variable"}
 GH_READS = {"pr": {"view", "list", "checks", "diff", "status"}, "repo": {"view", "list"},
             "release": {"list", "view", "download"}, "workflow": {"list", "view"}, "secret": {"list"},
             "variable": {"list", "get"}}
-# 読めなかったコマンドが git・gh・クラウドの CLI を動かしそうか。
-TOOLS = re.compile(r"(^|[\s;&|(){}`'\"])(git|gh|wrangler(@\S*)?|gcloud|bq|gsutil)(\s|$)")
+# 読めなかったコマンドが git・gh・wrangler を動かしそうか。
+TOOLS = re.compile(r"(^|[\s;&|(){}`'\"])(git|gh|wrangler(@\S*)?)(\s|$)")
 # パッケージのコマンドを動かす前置き（npx wrangler、pnpm exec wrangler、pnpm dlx wrangler@4 など）。
 RUNNERS = {"npx", "pnpx", "pnpm", "yarn", "bunx", "bun"}
 WRANGLER = re.compile(r"wrangler(@[\w.^~-]+)?")
 # wrangler の、値を取るオプション（positionals で値をサブコマンドと取り違えないため）。
 WRANGLER_VALUE_FLAGS = {"--name", "--env", "-e", "--config", "-c", "--cwd", "--profile", "--scopes", "--comment",
                         "--value", "--secret-id", "--page", "--per-page", "--persist-to", "--env-file",
-                        "--secrets-file", "--command", "--file", "--output", "--table", "--database", "--binding",
-                        "--namespace-id", "--path", "--ttl", "--expiration", "--metadata", "--jurisdiction", "--message",
-                        "--tag", "--version-id", "--format", "--search", "--status", "--sampling-rate", "--header",
-                        "--method", "--ip", "--port", "--account", "--compatibility-date", "--limit", "--prefix",
-                        "--cursor", "--batch-size", "--id", "--content-type", "--outdir", "--outfile", "--timestamp",
-                        "--bookmark", "--queue", "--consumer", "--storage-class"}
+                        "--secrets-file"}
 
 
 def deny(message: str) -> None:
@@ -652,63 +644,7 @@ def check_gh(args: list[str], role: str) -> None:
         deny(f"gh {group} {action} はしません")
 
 
-# ---------------------------------------------------------------- クラウドの CLI（読むだけ）
-#
-# ワーカーはクラウドを読むだけにする。作る・変える・消す・デプロイするのは人か GitHub Actions（main へのマージ）。
-# 読む形（一覧・詳細・ログ・SELECT だけの問い合わせ）と分かるものだけを通し、分からないものは止める。手元のエミュレーター
-# （wrangler dev、--local のデータ）は通す。auto mode の分類器にも同じ決まりを渡している（shipstack run の --settings の
-# autoMode）。こちらは、package.json のスクリプトや API への直接の呼び出しのように、ここで読めない書き込みを受け持つ。
-
-CLOUD_READ_ONLY = ("ワーカーはクラウドを読むだけです（{what}）。クラウドのものを作る・変える・消す・デプロイするのは人か "
-                   "GitHub Actions なので、要るなら結果ファイルの --manual-step に書き、進められないなら止まります")
-CLOUD_UNKNOWN = ("読む操作と分からない {what} は動かしません。読むときは list・describe・get・view・tail などの読む形で打ちます"
-                 "（書き込みは人か GitHub Actions が行う）")
-CLOUD_LOGIN = ("ログインは人がします（ブラウザでの承認が要る）。ログインが要るなら、結果ファイルを --status login で書いて"
-               "終えると、指揮役がログインを人に求め、この会話の続きから再開します")
-CLOUD_CREDENTIAL = "資格情報（アクセストークン・秘密の値の中身）は出しません"
-# SQL の書き込み（SQLite・BigQuery）。文字列とコメントを除いてから、単語で探す。
-# 直後に「(」が来る語は関数の呼び出し（SELECT replace(name, 'a', 'b') など）なので除く。
-SQL_WRITES = re.compile(r"\b(insert|update|delete|replace|upsert|merge|create|drop|alter|truncate|attach|detach|vacuum|"
-                        r"reindex|analyze|grant|revoke|call|execute|load|export)\b(?!\s*\()", re.IGNORECASE)
-SQL_READS = ("select", "with", "explain", "pragma", "values")
-SQL_STRIP = re.compile(r"'(?:[^']|'')*'|\"(?:[^\"]|\"\")*\"|`[^`]*`|\[[^\]]*\]|--[^\n]*|/\*.*?\*/", re.DOTALL)
-
-
-def read_only_sql(sql: str | None) -> bool:
-    """SQL が読むだけの文か（SELECT・WITH・EXPLAIN・値を変えない PRAGMA）。読めなければ False。"""
-    if not sql or not sql.strip():
-        return False
-    bare = SQL_STRIP.sub(" ", sql)
-    if SQL_WRITES.search(bare):
-        return False
-    statements = [s.strip() for s in bare.split(";") if s.strip()]
-    for statement in statements:
-        first = statement.split()[0].lower()
-        if first not in SQL_READS or (first == "pragma" and "=" in statement):
-            return False
-    return bool(statements)
-
-
-def first_decisive(words: list[str], *groups: set[str]) -> tuple[int, str] | None:
-    """前から見て、どれかの集合に入る最初の語（グループ・サブグループの名前と、資源の名前を飛ばして、動詞を探す）。"""
-    for word in words:
-        for i, group in enumerate(groups):
-            if word in group:
-                return i, word
-    return None
-
-
-# wrangler: パッケージのコマンドを動かす前置き（npx wrangler、pnpm exec wrangler、pnpm dlx wrangler@4 など）でも読む。
-WRANGLER_LOCAL = {"dev", "types", "build", "check", "docs", "help"}
-# 読む動詞と、手元で組み立てる・動かすだけの動詞（wrangler pages functions build、wrangler pages dev など）。
-WRANGLER_READS = {"whoami", "tail", "list", "info", "get", "describe", "view", "status", "show", "export", "insights",
-                  "query", "get-vectors", "list-vectors", "list-metadata-index", "models", "search", "build", "dev"}
-WRANGLER_WRITES = {"put", "delete", "create", "update", "upload", "deploy", "rollback", "rename", "set", "add", "remove",
-                   "apply", "restore", "enable", "disable", "pause", "resume", "restart", "terminate", "trigger", "purge",
-                   "insert", "upsert", "delete-vectors", "create-metadata-index", "delete-metadata-index", "modify", "push",
-                   "publish", "duplicate", "init", "setup", "generate", "secret-bulk"}
-# 手元のデータにも書ける資源（--local を付けたときだけ書いてよい）。
-WRANGLER_LOCAL_DATA = {("kv", "key"), ("kv", "bulk"), ("r2", "object")}
+# ---------------------------------------------------------------- wrangler
 
 
 def wrangler_args(argv: list[str]) -> list[str] | None:
@@ -722,15 +658,8 @@ def wrangler_args(argv: list[str]) -> list[str] | None:
     return None
 
 
-def local_only(args: list[str]) -> bool:
-    """手元のデータだけを相手にする（--local を明示し、--remote・--preview が無い）。wrangler 4 の既定は版で変わりうるので、
-    明示したときだけ手元とみなす。"""
-    return has(args, "--local") and not has(args, "--remote", "--preview")
-
-
-def check_wrangler(args: list[str], added: bool = False) -> None:
-    """秘密の値を書く操作と、クラウドに書く操作を止める。added は、xargs・find -exec が引数を足して動かすとき
-    （足す引数で --remote などが付きうるので、手元のデータへの書き込みも止める）。"""
+def check_wrangler(args: list[str]) -> None:
+    """秘密の値を書く操作を止める。登録と入れ替えは人がする（計画の「開始前に人がすること」）。"""
     words = positionals(args, WRANGLER_VALUE_FLAGS)
     message = ("秘密の値は書きません（Worker の secret と Secrets Store の作成・更新・削除）。"
                "登録は人がするので、計画の「開始前に人がすること」に書きます")
@@ -744,129 +673,6 @@ def check_wrangler(args: list[str], added: bool = False) -> None:
         deny(message)
     if words[:1] in (["deploy"], ["versions"]) and has(args, "--secrets-file"):
         deny(message)
-    if not words:
-        return  # wrangler だけ、--version、--help
-    if words[0] in ("login", "logout") or (words[0] == "auth" and words[1:2] != ["list"]):
-        deny(CLOUD_CREDENTIAL if words[1:2] == ["token"] else CLOUD_LOGIN)
-    if words[0] in WRANGLER_LOCAL:
-        if words[0] == "dev" and has(args, "--remote", "-r"):
-            deny(CLOUD_READ_ONLY.format(what="wrangler dev --remote は本物の資源につなぐ"))
-        return
-    if words[0] == "d1" and words[1:2] == ["execute"]:
-        if local_only(args) and not added:
-            return
-        if has(args, "--file"):
-            deny(CLOUD_READ_ONLY.format(what="クラウドの D1 に --file の SQL は流さない。読むときは --command で SELECT を渡す"))
-        if not read_only_sql(option_value(args, "--command")):
-            deny(CLOUD_READ_ONLY.format(what="クラウドの D1 には SELECT だけを流す。手元のデータに書くなら --local を付ける"))
-        return
-    if words[0] == "d1" and words[1:2] == ["migrations"]:
-        action = words[2] if len(words) > 2 else ""
-        if action == "list" or (action == "create" and not added) or (action == "apply" and local_only(args) and not added):
-            return
-        deny(CLOUD_READ_ONLY.format(what="マイグレーションの適用は手元（--local）だけ。クラウドへの適用は main へのマージの後のデプロイが行う"))
-    if tuple(words[:2]) in WRANGLER_LOCAL_DATA and words[2:3] and words[2] in WRANGLER_WRITES:
-        if local_only(args) and not added:
-            return
-        deny(CLOUD_READ_ONLY.format(what=f"wrangler {' '.join(words[:3])} はクラウドに書く。手元のデータに書くなら --local を付ける"))
-    if has(args, "--dry-run") and words[0] in ("deploy", "versions", "triggers"):
-        return  # 手元で組み立てて確かめるだけ
-    if words[0] == "containers" and words[1:2] == ["build"]:
-        if has(args, "--push", "-p"):
-            deny(CLOUD_READ_ONLY.format(what="コンテナのイメージを push しない"))
-        return
-    found = first_decisive(words, WRANGLER_READS, WRANGLER_WRITES)
-    if found and found[0] == 0:
-        return
-    if found:
-        deny(CLOUD_READ_ONLY.format(what=f"wrangler {' '.join(words[:words.index(found[1]) + 1])}"))
-    deny(CLOUD_UNKNOWN.format(what=f"wrangler {' '.join(words[:3])}"))
-
-
-# gcloud: 値を取るオプション（その値を動詞と取り違えないため）と、リリースの段階。
-GCLOUD_VALUE_FLAGS = {"--project", "--account", "--configuration", "--region", "--zone", "--location", "--format",
-                      "--filter", "--limit", "--page-size", "--sort-by", "--verbosity", "--impersonate-service-account",
-                      "--billing-project", "--flags-file", "--service", "--freshness", "--order", "--bucket", "--view",
-                      "--instance", "--database", "--cluster", "--platform", "--trace-token", "--keyring", "--key",
-                      "--dataset", "--topic", "--subscription", "--secret", "--repository", "--job", "--execution",
-                      "--revision", "--namespace", "--organization", "--folder", "--member", "--role"}
-GCLOUD_TRACKS = {"alpha", "beta", "preview"}
-GCLOUD_READS = {"list", "describe", "read", "tail", "get-iam-policy", "get-value", "get", "ls", "cat", "du", "info",
-                "version", "help", "show", "search", "log", "list-tags", "list-grantable-roles",
-                "list-testable-permissions", "search-all-resources", "search-all-iam-policies"}
-GCLOUD_WRITES = {"create", "delete", "update", "deploy", "set", "unset", "add", "remove", "patch", "replace", "import",
-                 "export", "apply", "enable", "disable", "start", "stop", "reset", "restart", "resize", "rollback", "cancel",
-                 "submit", "execute", "ssh", "scp", "connect", "proxy", "copy", "cp", "mv", "rm", "rsync", "mb", "rb",
-                 "attach", "detach", "migrate", "promote", "failover", "restore", "clone", "upgrade", "rotate", "sign",
-                 "encrypt", "decrypt", "add-iam-policy-binding", "remove-iam-policy-binding", "set-iam-policy",
-                 "update-traffic", "invoke", "call", "publish", "pull", "ack", "seek", "compose", "sign-url", "login",
-                 "revoke", "activate", "activate-service-account", "configure-docker", "get-credentials", "undelete",
-                 "acknowledge", "modify-ack-deadline", "run"}
-GCLOUD_CREDENTIALS = {"print-access-token", "print-identity-token", "access"}
-
-
-def check_gcloud(args: list[str]) -> None:
-    """gcloud は、読む形（list・describe・logging read など）だけを通す。資格情報を出す操作とログインも止める。"""
-    words = [w for w in positionals(args, GCLOUD_VALUE_FLAGS) if w not in GCLOUD_TRACKS] if args else []
-    if not words:
-        return  # gcloud だけ、--version、--help
-    if any(w in GCLOUD_CREDENTIALS for w in words[:4]):
-        deny(CLOUD_CREDENTIAL)
-    if words[0] == "auth" and words[1:2] != ["list"]:
-        deny(CLOUD_LOGIN)
-    # run は gcloud run（Cloud Run）のグループの名前でもあるので、先頭では動詞とみなさない。
-    found = first_decisive(words[1:] if words[0] == "run" else words, GCLOUD_READS, GCLOUD_WRITES)
-    if found and found[0] == 0:
-        return
-    if found:
-        deny(CLOUD_READ_ONLY.format(what=f"gcloud {' '.join(words[:words.index(found[1]) + 1])}"))
-    deny(CLOUD_UNKNOWN.format(what=f"gcloud {' '.join(words[:3])}"))
-
-
-BQ_VALUE_FLAGS = {"--project_id", "--location", "--format", "--max_rows", "-n", "--dataset_id", "--api", "--job_id",
-                  "--parameter", "--max_results", "--start_index", "--selected_fields", "--maximum_bytes_billed",
-                  "--apilog", "--bigqueryrc", "--job_property", "--label"}
-BQ_READS = {"ls", "show", "head", "version", "help", "wait"}
-# bq query のうち、結果を表に書くオプション。
-BQ_QUERY_WRITES = ("--destination_table", "--replace", "--append_table", "--destination_schema", "--schema_update_option",
-                   "--destination_kms_key", "--time_partitioning_field", "--clustering_fields")
-
-
-def check_bq(args: list[str]) -> None:
-    """bq は、ls・show・head と、SELECT だけの bq query を通す。"""
-    words = positionals(args, BQ_VALUE_FLAGS)
-    if not words:
-        return
-    if words[0] in BQ_READS:
-        return
-    if words[0] == "query":
-        if any(has(args, flag) for flag in BQ_QUERY_WRITES):
-            deny(CLOUD_READ_ONLY.format(what="bq query の結果を表に書かない"))
-        if not read_only_sql(" ".join(words[1:])):
-            deny(CLOUD_READ_ONLY.format(what="bq query には SELECT だけを渡す（SQL は引数で渡す）"))
-        return
-    deny(CLOUD_READ_ONLY.format(what=f"bq {words[0]}"))
-
-
-GSUTIL_VALUE_FLAGS = {"-h", "-o", "-u", "-i", "-p"}
-GSUTIL_READS = {"ls", "cat", "du", "stat", "hash", "version", "help"}
-# 設定を読む・書く形のコマンド（get・list だけを通す）。
-GSUTIL_CONFIGS = {"acl", "defacl", "iam", "cors", "lifecycle", "logging", "versioning", "web", "label", "retention",
-                  "ubla", "pap", "rpo", "autoclass", "notification", "requesterpays", "kms", "hmac", "bucketpolicyonly",
-                  "defstorageclass"}
-
-
-def check_gsutil(args: list[str]) -> None:
-    """gsutil は、ls・cat・du・stat と、設定の get・list を通す。"""
-    words = positionals(args, GSUTIL_VALUE_FLAGS)
-    if not words or words[0] in GSUTIL_READS:
-        return
-    if words[0] in GSUTIL_CONFIGS and words[1:2] in (["get"], ["list"]):
-        return
-    deny(CLOUD_READ_ONLY.format(what=f"gsutil {' '.join(words[:2])}"))
-
-
-CLOUD_CHECKS = {"gcloud": check_gcloud, "bq": check_bq, "gsutil": check_gsutil}
 
 
 # ---------------------------------------------------------------- 入口
@@ -887,11 +693,10 @@ def check_added_arguments(argv: list[str], via: str) -> None:
     elif name == "eval":
         deny(message.format("eval"))
     else:
-        # クラウドの CLI は、見えている部分が読む形なら通す（足すのは資源の名前のはず）。手元のデータへの書き込み
-        # （--local）は、足す引数で --remote が付きうるので止める。
         wrangler = wrangler_args(argv)
-        if wrangler is not None:
-            check_wrangler(wrangler, added=True)
+        if wrangler is not None and positionals(wrangler, WRANGLER_VALUE_FLAGS)[:1] in (
+                ["secret"], ["secrets-store"], ["versions"], ["deploy"]):
+            deny(message.format("wrangler"))
 
 
 def check_argv(argv: list[str], role: str, cwd: str, added: str, depth: int) -> str:
@@ -922,8 +727,6 @@ def check_argv(argv: list[str], role: str, cwd: str, added: str, depth: int) -> 
         check_git(args, role, cwd)
     elif name == "gh":
         check_gh(args, role)
-    elif name in CLOUD_CHECKS:
-        CLOUD_CHECKS[name](args)
     else:
         wrangler = wrangler_args(argv)
         if wrangler is not None:
@@ -937,8 +740,7 @@ def check_command(command: str, role: str, cwd: str, added: str = "", depth: int
     parsed = segments(scanned[0]) if scanned is not None else None
     if scanned is None or parsed is None:
         if TOOLS.search(command):
-            deny("コマンドを読めませんでした（引用符や括弧の対応、深い入れ子など）。git・gh とクラウドの CLI（wrangler・gcloud・"
-                 "bq・gsutil）は、1 つずつ単純な形で実行します")
+            deny("コマンドを読めませんでした（引用符や括弧の対応、深い入れ子など）。git・gh・wrangler は、1 つずつ単純な形で実行します")
         return
     for body in scanned[1]:
         check_command(body, role, cwd, added, depth + 1)

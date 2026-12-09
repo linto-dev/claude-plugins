@@ -29,14 +29,14 @@ ADR にするかどうかは、ここで初めて決める。書く条件の「�
 
 ## 守ること
 
-決まりに反する git・gh・クラウドの CLI の操作（force push、main への push、PR のマージ、履歴の書き換え、クラウドへの書き込みなど）は、frontmatter の決まりのフック（プラグインの `scripts/guard.py`）が止める。止められたら、回り込まずに理由を読み、止まる。
+決まりに反する git・gh・wrangler の操作（force push、main への push、PR のマージ、履歴の書き換えなど）は、frontmatter の決まりのフック（プラグインの `scripts/guard.py`）が止める。止められたら、回り込まずに理由を読み、止まる。
 
 - 人には聞かない。止まるのは、既存の ADR と食い違う決定があり、置き換えるか機能の側を直すかを材料から決められないときだけ（手順 8 の結果ファイルを `--status stopped` で書いて終える）
 - git と gh の操作は、`{{機能ブランチ}}` へのコミットと push、機能の PR の本文の更新に限る
 - 計画書と要件定義書は削除も書き換えもしない（機能の PR のマージ後に利用者が削除する）
 - 仕様や参照先は、必要に応じて Web Search や context7 で最新の情報を確かめる
-- クラウド（Cloudflare・Google Cloud など）は読むだけにする。`shipstack values` の出力に「クラウドの CLI」があれば、そこに書かれた CLI に同じフラグ（`--profile`・`--configuration` など）を付けて、ログ・設定・データ（SELECT だけ）を読んでよい。作る・変える・消す・デプロイする操作（`wrangler deploy`、`--remote` のマイグレーションと書き込み、`gcloud run deploy` など）は、決まりのフックと auto mode の分類器が止める。要るなら、人が行う作業として結果ファイルの `--manual-step` に書く
-- クラウドの CLI がログインを求めたら（`Not logged in`、`Reauthentication failed`、`wrangler login` や `gcloud auth login` を打つよう求める、など）、ログインのコマンドは打たない（ブラウザでの承認が要る）。手元の変更はそのままにして、結果ファイルを `--status login --stopped-reason "<CLI と、エラーの 1 行>"`（`--summary` には、どこまで進んだか）で書いて終える。指揮役（`shipstack run`）が人にログインを求め、済んだらこの会話の続きから再開する
+- クラウド（Cloudflare・Google Cloud など）は読むだけにする。`shipstack values` の出力に「クラウドの CLI」があれば、そこに書かれた CLI とアカウントで、ログ・設定・データ（データベースには読むだけの問い合わせ）を読んでよい。作る・変える・消す・デプロイする操作は、auto mode の分類器が止める。要るなら、人が行う作業として結果ファイルの `--manual-step` に書く
+- クラウドの CLI がログインを求めたら、ログインのコマンドは打たない（ブラウザでの承認が要る）。手元の変更はそのままにして、結果ファイルを `--status login --stopped-reason "<CLI と、エラーの 1 行と、CLI が示したログインのコマンド>"`（`--summary` には、どこまで進んだか）で書いて終える。指揮役（`shipstack run`）が人にログインを求め、済んだらこの会話の続きから再開する
 
 ## 値を読む
 

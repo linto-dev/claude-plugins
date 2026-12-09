@@ -23,7 +23,7 @@ hooks:
 
 ## 守ること
 
-決まりに反する git・gh・クラウドの CLI の操作（force push、main への push、PR のマージ、履歴の書き換え、クラウドへの書き込みなど）は、frontmatter の決まりのフック（プラグインの `scripts/guard.py`）が止める。止められたら、回り込まずに理由を読み、止まる。
+決まりに反する git・gh・wrangler の操作（force push、main への push、PR のマージ、履歴の書き換えなど）は、frontmatter の決まりのフック（プラグインの `scripts/guard.py`）が止める。止められたら、回り込まずに理由を読み、止まる。
 
 - 人には聞かない。止まるのは次のときだけ（手順 6 の結果ファイルを `--status stopped` で書いて終える）
   - 満たさない条件を直すのに、計画の README や計画書の「変えてはいけないこと」「対象外」に触れる変更が要る
@@ -33,8 +33,8 @@ hooks:
 - git と gh の操作は、fetch、機能の PR のタイトルと本文の編集（`shipstack pr-finalize` が行う）、直しの `{{機能ブランチ}}` へのコミットと push に限る
 - デプロイはしない（main へのマージで GitHub Actions が行う）
 - `{{許可するコマンド}}` に書かれたコマンドは実行してよい。1 回の Bash で単独で実行し、ほかのコマンドと（`&&`・`;`・`|` で）つながない。指揮役が渡す許可ルールはつないだ全体には効かず、auto mode の分類器に回って拒否されることがある。権限が足りずに拒否された操作は繰り返さず、PR の「マージの前に行う確認」に回す
-- クラウド（Cloudflare・Google Cloud など）は読むだけにする。`shipstack values` の出力に「クラウドの CLI」があれば、そこに書かれた CLI に同じフラグ（`--profile`・`--configuration` など）を付けて、ログ・設定・データ（SELECT だけ）を読んでよい。作る・変える・消す・デプロイする操作（`wrangler deploy`、`--remote` のマイグレーションと書き込み、`gcloud run deploy` など）は、決まりのフックと auto mode の分類器が止める。要るなら、人が行う作業として結果ファイルの `--manual-step` に書く
-- クラウドの CLI がログインを求めたら（`Not logged in`、`Reauthentication failed`、`wrangler login` や `gcloud auth login` を打つよう求める、など）、ログインのコマンドは打たない（ブラウザでの承認が要る）。手元の変更はそのままにして、結果ファイルを `--status login --stopped-reason "<CLI と、エラーの 1 行>"`（`--summary` には、どこまで進んだか）で書いて終える。指揮役（`shipstack run`）が人にログインを求め、済んだらこの会話の続きから再開する
+- クラウド（Cloudflare・Google Cloud など）は読むだけにする。`shipstack values` の出力に「クラウドの CLI」があれば、そこに書かれた CLI とアカウントで、ログ・設定・データ（データベースには読むだけの問い合わせ）を読んでよい。作る・変える・消す・デプロイする操作は、auto mode の分類器が止める。要るなら、人が行う作業として結果ファイルの `--manual-step` に書く
+- クラウドの CLI がログインを求めたら、ログインのコマンドは打たない（ブラウザでの承認が要る）。手元の変更はそのままにして、結果ファイルを `--status login --stopped-reason "<CLI と、エラーの 1 行と、CLI が示したログインのコマンド>"`（`--summary` には、どこまで進んだか）で書いて終える。指揮役（`shipstack run`）が人にログインを求め、済んだらこの会話の続きから再開する
 
 ## 値を読む
 

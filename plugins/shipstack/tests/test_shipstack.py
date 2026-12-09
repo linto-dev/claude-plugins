@@ -485,141 +485,6 @@ class GuardTest(Fixture):
             with self.subTest(command=command):
                 self.assertAllowed("implement", command)
 
-    def guard_in_process(self, command: str) -> bool:
-        """止めたか（クラウドの CLI の決まりは役目によらないので、数の多い確かめは同じプロセスで行う）。"""
-        guard = load_script("shipstack_guard", GUARD)
-        with contextlib.redirect_stderr(io.StringIO()):
-            try:
-                guard.check_bash(command, "implement", str(self.repo))
-            except SystemExit as stop:
-                return stop.code == 2
-        return False
-
-    def test_cloud_cli_reads_and_local_emulation_are_allowed(self):
-        """ワーカーはクラウドを読むだけ。読む形（一覧・詳細・ログ・SELECT だけ）と、手元のエミュレーターは通す。"""
-        for command in [
-            "wrangler d1 execute app-db --remote --profile work --json --command \"SELECT count(*) FROM users WHERE note = 'delete me'\"",
-            "pnpm exec wrangler d1 execute DB --remote --command \"SELECT replace(name, 'a', 'b') FROM t; PRAGMA table_info(t)\"",
-            "wrangler d1 execute DB --local --command \"INSERT INTO t VALUES (1)\"",
-            "wrangler d1 execute DB --local --file seed.sql",
-            "wrangler d1 migrations apply DB --local",
-            "wrangler d1 migrations list DB --remote",
-            "wrangler d1 migrations create DB add_users",
-            "wrangler d1 export DB --remote --output dump.sql",
-            "wrangler d1 time-travel info DB",
-            "wrangler kv key get k --binding KV --remote",
-            "wrangler kv key put k v --binding KV --local",
-            "wrangler r2 object get b/k --remote --file out.bin",
-            "wrangler r2 bucket cors list b",
-            "wrangler tail api --format json",
-            "wrangler deployments list --name api",
-            "wrangler deploy --dry-run --outdir dist",
-            "wrangler pages functions build",
-            "wrangler dev",
-            "wrangler whoami",
-            "wrangler auth list",
-            "wrangler --version",
-            "gcloud logging read 'severity>=ERROR' --limit 10 --project p",
-            "gcloud --project p run services describe api --region asia-northeast1",
-            "gcloud run services list",
-            "gcloud run services logs read api",
-            "gcloud beta run jobs list",
-            "gcloud sql instances describe db",
-            "gcloud config list",
-            "gcloud config get-value project",
-            "gcloud auth list",
-            "gcloud storage ls gs://b",
-            "gcloud projects get-iam-policy p --format json",
-            "gcloud compute instances list --filter 'name~delete'",
-            "bq query --nouse_legacy_sql 'SELECT * FROM `p.d.t` LIMIT 10'",
-            "bq --format=json show p:d.t",
-            "bq ls d",
-            "gsutil ls gs://b",
-            "gsutil iam get gs://b",
-            "echo api | xargs gcloud run services describe",
-        ]:
-            with self.subTest(command=command):
-                self.assertFalse(self.guard_in_process(command), command)
-
-    def test_cloud_cli_writes_are_denied(self):
-        for command in [
-            "wrangler deploy",
-            "npx wrangler deploy --env production",
-            "wrangler versions upload",
-            "wrangler rollback",
-            "wrangler delete --name api",
-            "wrangler d1 execute DB --remote --command \"DELETE FROM users\"",
-            "wrangler d1 execute DB --remote --command \"SELECT 1; DROP TABLE users\"",
-            "wrangler d1 execute DB --command \"UPDATE t SET x = 1\"",  # 手元に書くなら --local を明示する
-            "wrangler d1 execute DB --preview --command \"INSERT INTO t VALUES (1)\"",
-            "wrangler d1 execute DB --remote --file seed.sql",
-            "wrangler d1 migrations apply DB --remote",
-            "wrangler d1 migrations apply DB",
-            "wrangler d1 create db2",
-            "wrangler d1 time-travel restore DB --timestamp 1",
-            "wrangler kv key put k v --binding KV",
-            "wrangler kv key put k v --binding KV --local --remote",
-            "wrangler kv namespace create NS",
-            "wrangler r2 object put b/k --file x",
-            "wrangler r2 bucket create b",
-            "wrangler r2 bucket cors set b --file c.json",
-            "wrangler queues consumer add q w",
-            "wrangler dev --remote",
-            "wrangler containers build . --push",
-            "wrangler workflows trigger wf",
-            "wrangler frobnicate",
-            "echo --remote | xargs wrangler d1 migrations apply DB --local",
-            "gcloud run deploy api --source .",
-            "gcloud run services update api --memory 1Gi",
-            "gcloud builds submit",
-            "gcloud builds triggers run t",
-            "gcloud config set project p",
-            "gcloud storage cp a gs://b/a",
-            "gcloud sql instances patch db --tier x",
-            "gcloud projects add-iam-policy-binding p --member u --role r",
-            "gcloud compute ssh vm",
-            "gcloud frobnicate things",
-            "bq query 'DELETE FROM d.t WHERE true'",
-            "bq query --destination_table d.t2 'SELECT 1'",
-            "bq query",
-            "bq rm -t d.t",
-            "bq load d.t gs://b/f.csv",
-            "gsutil cp a gs://b",
-            "gsutil rm gs://b/a",
-            "gsutil iam ch user:x:objectViewer gs://b",
-            "bash -c 'gcloud run deploy api'",
-            "if true; then gcloud run deploy api; fi",
-        ]:
-            with self.subTest(command=command):
-                self.assertTrue(self.guard_in_process(command), command)
-
-    def test_cloud_cli_logins_and_credentials_are_left_to_people(self):
-        for command in ("wrangler login", "wrangler auth create work", "gcloud auth login",
-                        "gcloud auth application-default login"):
-            for role in ("implement", "finalize"):
-                with self.subTest(command=command, role=role):
-                    self.assertDenied(role, command)
-                    self.assertIn("ログインは人がします", self.last_stderr)
-                    self.assertIn("--status login", self.last_stderr)
-        for command in ("wrangler auth token --profile work", "gcloud auth print-access-token",
-                        "gcloud auth application-default print-access-token", "gcloud secrets versions access latest --secret s"):
-            with self.subTest(command=command):
-                self.assertDenied("implement", command)
-                self.assertIn("資格情報", self.last_stderr)
-        self.assertDenied("decisions", "gcloud run deploy api")
-        self.assertIn("ワーカーはクラウドを読むだけです", self.last_stderr)
-
-    def test_read_only_sql(self):
-        read_only = load_script("shipstack_guard", GUARD).read_only_sql
-        for sql in ("SELECT 1", "select * from t where note = 'drop table x'", "WITH x AS (SELECT 1) SELECT * FROM x",
-                    "PRAGMA table_info(users)", "EXPLAIN QUERY PLAN SELECT 1", "SELECT replace(a, 'b', 'c') FROM t;",
-                    "-- update later\nSELECT 1", 'SELECT "delete" FROM t'):
-            self.assertTrue(read_only(sql), sql)
-        for sql in ("", None, "DELETE FROM t", "SELECT 1; DELETE FROM t", "WITH x AS (DELETE FROM t RETURNING *) SELECT 1",
-                    "PRAGMA foreign_keys = ON", "INSERT INTO t SELECT 1", "CREATE TABLE t (a)", "REPLACE INTO t VALUES (1)",
-                    "DECLARE x INT64", "MERGE t USING s ON true WHEN MATCHED THEN DELETE"):
-            self.assertFalse(read_only(sql), sql)
-
     def test_commit_on_main_is_denied(self):
         sh("git", "switch", "-q", "main", cwd=self.repo)
         self.assertDenied("implement", "git commit -m 'feat: x'")
@@ -1173,58 +1038,41 @@ class RunTest(Fixture):
         self.assertIn(row, text)
         readme.write_text(text.replace(row, f"| `{{{{クラウドの CLI}}}}` | {cell} |"), encoding="utf-8")
 
-    def fake_cli_calls(self, name: str) -> list[list[str]]:
-        path = Path(f"{self.env['FAKE_CLAUDE_LOG']}.{name}.argv")
-        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
-
     def test_workers_are_told_to_keep_the_cloud_read_only(self):
         proc = self.run_plan("--once")
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         argv = self.worker_calls()[0]["argv"]
         settings = json.loads(argv[argv.index("--settings") + 1])
-        # 「クラウドの CLI」が無くても、クラウドへの書き込みは止める。ログインは確かめない
+        # 「クラウドの CLI」が無くても、クラウドへの書き込みは分類器が止める
         self.assertEqual(settings["autoMode"], {"hard_deny": ["$defaults", load_shipstack().CLOUD_HARD_DENY]})
-        self.assertEqual(self.fake_cli_calls("wrangler") + self.fake_cli_calls("gcloud"), [])
 
-    def test_logins_are_checked_and_waited_for_before_a_worker(self):
-        """ワーカーはブラウザでログインできないので、指揮役が起動する前に確かめ、切れていれば人に求めて待つ。"""
-        self.set_cloud("`wrangler --profile demo`、`gcloud --configuration demo`")
-        proc = self.run_plan("--once", env={"FAKE_GCLOUD_EXITS": "1,1,0", "SHIPSTACK_LOGIN_POLL": "0"})
+    def test_the_cloud_cli_is_passed_to_the_classifier_as_written(self):
+        """「クラウドの CLI」は形を決めず、書かれたまま分類器に「読んでよいアカウント」として渡す。"""
+        self.set_cloud("`wrangler --profile demo`、`aws --profile readonly`")
+        proc = self.run_plan("--once")
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertIn("ワーカーが読むクラウドの CLI（書き込みは止める）: wrangler --profile demo、gcloud --configuration demo", proc.stdout)
-        self.assertIn("■ クラウドの CLI にログインできていません", proc.stdout)
-        self.assertIn("gcloud --configuration demo: ERROR: (gcloud.auth.print-access-token)", proc.stdout)
-        self.assertIn("      gcloud auth login --configuration demo\n", proc.stdout)
-        self.assertIn("✓ クラウドの CLI のログインを確かめました", proc.stdout)
-        self.assertNotIn("fake-secret-token", proc.stdout + proc.stderr)  # トークンは捨てる
-        # wrangler whoami は --profile を受け付けないので、名前付きのプロファイルは auth token で確かめる
-        self.assertEqual(self.fake_cli_calls("wrangler"), [["auth", "token", "--profile", "demo"]])
-        self.assertEqual(self.fake_cli_calls("gcloud"), [["auth", "print-access-token", "--configuration", "demo"]] * 3)
+        self.assertIn("ワーカーが読むクラウドの CLI（書き込みは auto mode の分類器が止める）: "
+                      "`wrangler --profile demo`、`aws --profile readonly`", proc.stdout)
         argv = self.worker_calls()[0]["argv"]
         auto = json.loads(argv[argv.index("--settings") + 1])["autoMode"]
-        self.assertIn("`wrangler --profile demo`、`gcloud --configuration demo`", auto["environment"][1])
         self.assertEqual((auto["environment"][0], auto["allow"][0], auto["hard_deny"][0]), ("$defaults",) * 3)
+        self.assertIn("`wrangler --profile demo`、`aws --profile readonly`", auto["environment"][1])
+        self.assertIn("`wrangler --profile demo`、`aws --profile readonly`", auto["allow"][1])
         self.assertTrue(self.history()[0]["ok"])
 
-    def test_dry_run_shows_logins_without_waiting(self):
-        self.set_cloud("`wrangler`")
-        sh("git", "push", "-q", "origin", "main:refs/heads/feature/demo", cwd=self.repo)
-        proc = self.run_plan("--dry-run", env={"FAKE_WRANGLER_EXITS": "1"})
-        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertIn("dry-run なので待ちません", proc.stdout)
-        self.assertIn("wrangler: ✘ [ERROR] Not logged in. Run `wrangler login`.\n      wrangler login\n", proc.stdout)
-        self.assertEqual(self.fake_cli_calls("wrangler"), [["whoami", "--json"]])
-
     def test_a_worker_that_needs_a_login_resumes_after_it(self):
-        """ワーカーの途中でログインが切れたら、ワーカーは --status login で結果ファイルを書いて終える。指揮役はログインを待ち、
-        同じ会話を続きから再開する。ワーカーの失敗としては数えない。"""
-        self.set_cloud("`gcloud --configuration demo`")
-        # 起動の前は通り、ワーカーがログインを求めた後に 2 回切れていて、3 回目で戻る
-        proc = self.run_plan("--once", env={"FAKE_GCLOUD_EXITS": "0,1,1,0", "FAKE_CLAUDE_LOGIN": "demo-p1",
-                                            "SHIPSTACK_LOGIN_POLL": "0"})
-        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        """ワーカーの途中でクラウドの CLI がログインを求めたら、ワーカーは --status login で結果ファイルを書いて終える。指揮役は
+        ログインを CLI ごとに確かめず、人を待つ（端末が無ければ止まる）。打ち直すと同じ会話を続きから再開し、失敗としては数えない。"""
+        proc = self.run_plan("--once", env={"FAKE_CLAUDE_LOGIN": "demo-p1"})
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
         self.assertIn("■ demo-p1 が、ログインが要るとして止まりました: gcloud: Reauthentication failed", proc.stdout)
-        self.assertIn("↻ ログインが済んだので、demo-p1（implementing-plan-phase）の会話を続きから再開します（1 回目）", proc.stdout)
+        self.assertIn("ログインしてから同じコマンドを打ち直すと、demo-p1 の会話の続きから再開します", proc.stdout)
+        active = json.loads((self.plan / ".runs" / "active.json").read_text())
+        self.assertTrue(active["login"])
+        self.assertFalse((self.plan / ".runs" / "demo-p1.json").exists())
+        again = self.run_plan("--once", env={"FAKE_CLAUDE_LOGIN": "demo-p1"})
+        self.assertEqual(again.returncode, 0, again.stdout + again.stderr)
+        self.assertIn("↻ ログインが済んだので、demo-p1（implementing-plan-phase）の会話を続きから再開します（1 回目）", again.stdout)
         history = self.history()
         self.assertEqual([(h["name"], h["ok"], h.get("login", False)) for h in history],
                          [("demo-p1", False, True), ("demo-p1", True, False)])
@@ -1234,28 +1082,7 @@ class RunTest(Fixture):
         self.assertFalse((self.plan / ".runs" / "active.json").exists())
         self.assertEqual(load_shipstack().recent_failures(history[:1], "demo-p1"), 0)
 
-    def test_a_login_the_plan_does_not_list_stops_and_resumes_on_rerun(self):
-        """計画の「クラウドの CLI」に無い CLI のログインは確かめられないので、端末が無ければ止まり、打ち直すと続きから再開する。"""
-        proc = self.run_plan("--once", env={"FAKE_CLAUDE_LOGIN": "demo-p1"})
-        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
-        self.assertIn("ログインしてから同じコマンドを打ち直すと、demo-p1 の会話の続きから再開します", proc.stdout)
-        active = json.loads((self.plan / ".runs" / "active.json").read_text())
-        self.assertTrue(active["login"])
-        self.assertFalse((self.plan / ".runs" / "demo-p1.json").exists())
-        again = self.run_plan("--once", env={"FAKE_CLAUDE_LOGIN": "demo-p1"})
-        self.assertEqual(again.returncode, 0, again.stdout + again.stderr)
-        self.assertIn("ログインが済んだので、demo-p1", again.stdout)
-        self.assertEqual([(h["name"], h["ok"]) for h in self.history()], [("demo-p1", False), ("demo-p1", True)])
-
-    def test_login_check(self):
-        self.set_cloud("`wrangler --profile demo`")
-        code, out = self.shipstack("login-check", str(self.plan), env={"FAKE_WRANGLER_EXITS": "1"})
-        self.assertEqual(code, 1, out)
-        state = out["clis"][0]
-        self.assertEqual((state["ok"], state["login"]), (False, "wrangler auth create demo"))
-        self.assertEqual(state["error"], "✘ [ERROR] Not logged in. Run `wrangler login`.")
-        code, out = self.shipstack("login-check", str(self.plan), env={"FAKE_WRANGLER_EXITS": "1"})
-        self.assertEqual((code, out["ok"]), (0, True))
+    def test_a_login_result_needs_a_reason(self):
         code, out = self.shipstack("result", str(self.plan), "--name", "demo-p1", "--skill", "implementing-plan-phase",
                                    "--status", "login", "--summary", "x")
         self.assertEqual(code, 1)
@@ -1747,26 +1574,20 @@ class CheckPlanTest(Fixture):
         self.assertEqual(out["assumptions"], ["#1 既定は日本語"])
         self.assertNotIn("gh auth login", warnings)  # 資格情報の入力が要る作業は人の作業のまま
 
-    def test_cloud_clis(self):
-        """「クラウドの CLI」は、CLI とアカウントを選ぶフラグを 1 つずつコードの書式で書く。無い計画は動くが、注意を出す。"""
+    def test_cloud_cli(self):
+        """「クラウドの CLI」は形を決めない（CLI の名前もフラグも確かめない）。無い計画は動くが、注意を出す。"""
         row = "| `{{クラウドの CLI}}` | なし（クラウドを読まない） |"
         module = load_shipstack()
-        self.edit("README.md", row, "| `{{クラウドの CLI}}` | `wrangler --profile work`、`gcloud --configuration=demo --project p`（読むだけ） |")
-        code, out = self.check()
-        self.assertEqual((code, out["problems"]), (0, []), out)
-        self.assertEqual(module.Plan(str(self.plan)).cloud_clis, [
-            {"cli": "wrangler", "spec": "wrangler --profile work", "flags": {"--profile": "work"}},
-            {"cli": "gcloud", "spec": "gcloud --configuration=demo --project p", "flags": {"--configuration": "demo", "--project": "p"}}])
-        cases = [("`aws s3 ls`", "wrangler か gcloud で始めます"), ("`wrangler --env production`", "書けるのは、アカウントを選ぶフラグ"),
-                 ("`gcloud --project`", "--project の値がありません"), ("wrangler を使う", "1 つずつコードの書式で書きます")]
-        for cell, expected in cases:
+        self.assertEqual(module.Plan(str(self.plan)).cloud_cli, "")
+        for cell, expected in [("`wrangler --profile work`", "wrangler --profile work"),
+                               ("`aws --profile prod`、gcloud（構成は default）", "`aws --profile prod`、gcloud（構成は default）")]:
             with self.subTest(cell=cell):
                 self.tearDown()
                 self.setUp()
                 self.edit("README.md", row, f"| `{{{{クラウドの CLI}}}}` | {cell} |")
                 code, out = self.check()
-                self.assertEqual(code, 1, out)
-                self.assertTrue(any(expected in p for p in out["problems"]), out["problems"])
+                self.assertEqual((code, out["problems"]), (0, []), out)
+                self.assertEqual(module.Plan(str(self.plan)).cloud_cli, expected)
         self.tearDown()
         self.setUp()
         self.edit("README.md", "\n" + row, "")

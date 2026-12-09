@@ -94,7 +94,7 @@
       "keywords": ["autoMode", "hard_deny", "$defaults", ["autoMode", "--settings"], ["autoMode", "project settings"]],
       "used_in": ["plugins/shipstack/bin/shipstack", "plugins/shipstack/docs/cli.md"],
       "verify": "claude --settings '{\"autoMode\": {\"environment\": [\"$defaults\", \"<目印>\"]}}' auto-mode config の出力に目印が出るか",
-      "verified": "2.1.333（2026-12-01、実測）"
+      "verified": "2.1.340（2026-12-09、実測）"
     },
     {
       "id": "cli-session-resume",

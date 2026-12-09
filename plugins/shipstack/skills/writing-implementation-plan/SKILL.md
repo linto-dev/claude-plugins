@@ -4,7 +4,7 @@ description: 要件定義書（requirements.md）から、どう作るか（技�
 argument-hint: <計画のディレクトリ（requirements.md のあるもの）>
 disable-model-invocation: true
 effort: high
-allowed-tools: Bash(shipstack check-requirements *), Bash(shipstack check-plan *), Bash(shipstack session *), Bash(shipstack login-check *)
+allowed-tools: Bash(shipstack check-requirements *), Bash(shipstack check-plan *), Bash(shipstack session *)
 ---
 
 # 実装計画を書く
@@ -24,7 +24,7 @@ allowed-tools: Bash(shipstack check-requirements *), Bash(shipstack check-plan *
 - 不明点は AskUserQuestion で聞き、完全に解消するまでやりとりする。影響の大きいものから聞き、推奨の選択肢を先頭に置いて label の末尾に「（推奨）」を付ける
 - 計画の形は [references/plan-format.md](references/plan-format.md) に従う。`check-plan`、指揮役、ワーカーのスキルがこの形を読む。計画が決めるのは、人の判断が要ることと、フェーズをまたいで合わせることだけにし、ワーカーが決める細部は書かない（分け方は plan-format.md の「計画が決めること、ワーカーが決めること」）。決めたことに「TBD」「適切に」「エッジケースを処理する」のような、一意にならない言葉を残さない
 - git の操作はしない。リポジトリのファイルも変えない（使い捨てのスクリプトは計画のディレクトリの `.scratch/` に置く）
-- クラウドの CLI（wrangler・gcloud など）がログインを求めたら（`Not logged in`、`Reauthentication failed` など）、AskUserQuestion でログインを頼む（「今ブラウザでログインする（推奨）」「今回は確かめない」など）。ログインすると答えたら、ログインのコマンド（`shipstack login-check` の `login`。`gcloud auth login`、`wrangler auth create <プロファイル>` など）を Bash で前景で実行する（timeout は 600000。ブラウザが開き、利用者が承認すると終わる）。終わったら `shipstack login-check` で確かめ直す。Bash で動かせなかったときは、報告で `! <ログインのコマンド>` を打つよう伝える
+- クラウドの CLI がログインを求めたら、AskUserQuestion でログインを頼む（「今ブラウザでログインする（推奨）」「今回は確かめない」など）。ログインすると答えたら、CLI が示したログインのコマンドを Bash で前景で実行する（timeout は 600000。ブラウザが開き、利用者が承認すると終わる）。終わったら、ログインを求めたコマンドを打ち直して確かめる。Bash で動かせなかったときは、報告で `! <ログインのコマンド>` を打つよう伝える
 - 設計の決まりは、下の「設計の決まり」の表のファイルにある。変更が触れる分野のファイルだけを読み、決まりを当てて設計する。リポジトリの今の形（CLAUDE.md、既存のコード）と決まりが違うときは、今の形に合わせる（決まりへの移し替えは、この計画に混ぜず別の計画にする）。決まりから外れる設計は、違いと理由を README の「決めたこと」に書く
 - ワーカーは決まりのファイルを読まない。フェーズで守る決まりは、そのフェーズの計画書の「従う決まり」に、今のリポジトリの名前（ファイル、関数、型）で具体的に書く。書いていない決まりはワーカーに届かない
 
@@ -77,7 +77,7 @@ allowed-tools: Bash(shipstack check-requirements *), Bash(shipstack check-plan *
 - 計画の置き場所がこのセッションの作業フォルダの外なら、書くたびに許可を求められる。止まらずに続ける（許可はその場で利用者が答える。文章で頼んで答えを待つと、そこでターンが終わり、frontmatter の `effort` と `allowed-tools` が外れる）
 - 「プロンプトに入れる値」を集める。同じ置き場所にある前の計画の README の値の表、CLAUDE.md、`package.json` などのスクリプト、CI の設定（`.github/workflows/`）から取る。`{{インストール}}`・`{{静的解析}}`・`{{テスト}}` は今ここで流し、通るか、既に落ちているものがあるかを控える。決められない値だけを 3 で聞く
 - E2E があるリポジトリ（CLAUDE.md や `docs/` の E2E の手順、`package.json` の `test:e2e`、`playwright.config.*` など）では、`{{E2E}}` を埋め、そのコマンドを「許可するコマンド」と「許可するコマンドのルール」に足す。手元の前提がそろっているか（設定ファイルがあるか。中身の秘密は読まない）を確かめ、人にしか用意できないものは「開始前に人がすること」に書く。E2E が無ければ「なし」
-- クラウドを使うリポジトリ（`wrangler.jsonc`・`alchemy.run.ts`・`cloudflare.config.ts` なら Cloudflare、`app.yaml`・`cloudbuild.yaml`・CI の `gcloud` なら Google Cloud）では、ワーカーが読むクラウドの CLI とアカウントを `{{クラウドの CLI}}` に書く（`wrangler --profile <名前>`、`gcloud --configuration <名前>` など。プロファイルと構成は `wrangler auth list` と `gcloud config configurations list` で調べ、どれか決められなければ 3 で聞く）。ワーカーはクラウドを読むだけなので、クラウドに書く作業（プレビューや本番への試験データの投入、資源の作成など）はフェーズの手順に入れず、「開始前に人がすること」か、機能の PR の「マージの前に行う確認」に回す。クラウドを使わなければ「なし」
+- クラウドを使うリポジトリ（クラウドの設定ファイル、IaC、CI のデプロイの手順で分かる）では、ワーカーが読むクラウドの CLI とアカウントを `{{クラウドの CLI}}` に書く（例: `wrangler --profile <名前>`。アカウントの選び方は CLI の文書で確かめ、どのアカウントか決められなければ 3 で聞く）。ワーカーはクラウドを読むだけなので、クラウドに書く作業（プレビューや本番への試験データの投入、資源の作成など）はフェーズの手順に入れず、「開始前に人がすること」か、機能の PR の「マージの前に行う確認」に回す。クラウドを使わなければ「なし」
 
 ### 2. 調べて、決まっていないことを洗い出す
 
@@ -123,7 +123,7 @@ shipstack check-plan <計画のディレクトリ>
 - `problems` が出たら直し、出なくなるまで繰り返す。指揮役は、problems のある計画を動かさない
 - `warnings` は 1 つずつ読み、直すか、直さない理由を 8 の報告に書く
 - `assumptions`（根拠が見立ての決定）は、8 の報告に並べる
-- `{{クラウドの CLI}}` があれば、ログインを確かめる（`shipstack login-check <計画のディレクトリ>`）。`ok` が false なら、「守ること」のとおりにログインを頼む。指揮役も各ワーカーの前に確かめて待つが、ここで済ませておくと止まらずに始まる
+- `{{クラウドの CLI}}` があれば、書いた CLI とアカウントで読む操作を 1 つ打ち、ログインできているかを確かめる。ログインを求められたら、「守ること」のとおりにログインを頼む。ワーカーの途中で切れても指揮役が人に求めて待つが、ここで済ませておくと止まらずに進む
 
 ### 7. 点検させて直す
 
