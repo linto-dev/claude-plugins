@@ -43,6 +43,7 @@
 - Docker（VOICEVOX エンジン `voicevox/voicevox_engine` を動かす）
 - ffmpeg
 - 書き出しのときのネットワーク（字体を Google Fonts から読む）
+- macOS では、書き出しと配置の検査の間、画面があること（MacBook の蓋を開けておくか、外部ディスプレイをつなぐ）。蓋を閉じたまま動かすときは `DOCREEL_CHROME_MODE=chrome-for-testing` を付ける（書き出しが約 5 倍遅くなる）
 
 ## 入れ方
 

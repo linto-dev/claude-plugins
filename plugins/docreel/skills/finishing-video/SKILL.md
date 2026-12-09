@@ -42,6 +42,7 @@ mkdir -p out && npm run render -- <slug> > out/render-<slug>.log 2>&1
 - Bash の run_in_background で動かし、終わりの知らせを待つ。待つ間に同じプロジェクトで重い処理（配置の検査・別の書き出し）を動かさない
 - `npm run render` は、書き出し（`out/<slug>.render.mp4`）→ 音量の仕上げ（`out/<slug>.mp4`）→ 概要欄（`out/<slug>-description.txt`）を順に行う。書き出したままの `out/<slug>.render.mp4` は、音量の仕上げが済むと消える（残っていれば、仕上げで止まった）。進み具合は 10% ごとに 1 行だけログに出る
 - 失敗したら `out/render-<slug>.log` の最後を読み、原因（読み込めない音声・字体・メモリ）を直してから、もう一度書き出す。並列数は `src/lib/config.ts` の `RENDER_CONCURRENCY`（メモリが足りないときは下げる）
+- 「ブラウザがページを読み込めずに止まりました」で終わったら、ログの案内に従う。macOS で蓋を閉じて画面が無いときに起きる。利用者に蓋を開けてもらうか、`DOCREEL_CHROME_MODE=chrome-for-testing` を付けて書き出し直す（約 5 倍遅いので、付けるかは利用者に聞く）
 
 ### 3. 書き出したものを確かめる
 
