@@ -98,13 +98,13 @@
     },
     {
       "id": "cli-session-resume",
-      "claim": "--session-id <uuid> で会話の ID を決めて始められ、--resume に会話の記録ファイルの絶対パスを渡すと、別の設定のフォルダ（CLAUDE_CONFIG_DIR）からでも同じ会話を続けられる",
+      "claim": "--session-id <uuid> で会話の ID を決めて始められ、--resume に会話の記録ファイルの絶対パスを渡すと、別の設定のフォルダ（CLAUDE_CONFIG_DIR）からでも同じ会話を続けられる。2.1.341 から claude -p は、ほかのアカウントか API キーで始めた会話を続ける前に止まる（段階的に展開）ので、ワーカーに CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1 を付ける（--allow-account-switch と同じ働きで、古い版では無視される）",
       "documented": true,
       "pages": ["cc-cli-reference", "cc-sessions"],
-      "keywords": ["--resume", "--session-id", "CLAUDE_CONFIG_DIR", ["resume", "transcript"]],
+      "keywords": ["--resume", "--session-id", "CLAUDE_CONFIG_DIR", ["resume", "transcript"], "allow-account-switch", "ACCOUNT_DIALOG", ["another account", "session"]],
       "used_in": ["plugins/shipstack/bin/shipstack"],
-      "verify": "文書の cli-reference（--resume にパスを渡せる）と、2026-11-07 の実測",
-      "verified": "2.1.327（2026-11-18、文書）"
+      "verify": "文書の cli-reference（--resume にパスを渡せる）と、2026-11-07 の実測。2 つのアカウントの設定のフォルダで、片方で始めた会話をもう片方から claude -p --resume <記録ファイルのパス> で続け、環境変数の有無で止まるかを流し比べる",
+      "verified": "2.1.341（2026-12-09、CHANGELOG と --help・本体の文字列。アカウントを替えた再開は未実測）"
     },
     {
       "id": "cli-effort",
