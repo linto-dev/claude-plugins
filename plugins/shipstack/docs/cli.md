@@ -82,6 +82,7 @@
 | 確かめること | 合わないとき |
 | --- | --- |
 | `permissionMode` が `auto`（`SHIPSTACK_PERMISSION_MODE` の値） | auto mode が使えない（設定の `disableAutoMode`、対応していないモデル、サーバー側で止まっている）と、Claude Code は Manual で始める（[公式の説明](https://code.claude.com/docs/en/permission-modes)）。`--permission-prompts none` と組むと、書き込みがすべて拒否されたまま 1 手順を使い切る |
+| `claude_code_version` が 2.1.345 以上（`permissionMode` が `auto` のとき。版が載っていなければ確かめない） | 2027-02-16 から auto mode はサーバー側の確かめを要り、それより前の版では確かめの要る操作が拒否されるか、API が 400（`Auto mode needs a newer version of Claude Code`）で断る（[公式の説明](https://code.claude.com/docs/en/auto-mode-classifier-billing#when-the-fallback-ends)）。計画は日をまたいで動くので、日付によらず確かめる |
 | `plugins` に shipstack がある | プラグインが読み込めないと、`/shipstack:<スキル>` が展開されない。`plugin_errors` を理由に添える |
 | `--settings` の SessionStart のフック（標準エラーに `shipstack-hooks-on` と書くだけ）の `hook_response` が流れた | `--bare`（公式は将来 `-p` の既定にすると予告している）、`CLAUDE_CODE_SIMPLE`、管理者の設定の `disableAllHooks` や `strictPluginOnlyCustomization` では `--settings` のフックが動かず、決まりのフック（`guard.sh`）が効かない |
 

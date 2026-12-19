@@ -120,7 +120,12 @@ GUARD_ROLES = {"phase": "implement", "merge-main": "merge-main", "decisions": "d
 # - --bare（公式は将来 -p の既定にすると予告している）や、管理者の設定の disableAllHooks では --settings のフックが動かず、
 #   決まりのフック（guard.sh）が効かない。--settings に SessionStart のフックを置き、init より前に流れるその hook_response で、
 #   フックが動いたことを確かめる（2026-11-18 に 2.1.327 で、--bare では流れないことを確かめた）
+# - 2027-02-16 から、auto mode はサーバー側の確かめを要り、2.1.345 より前の Claude Code では、確かめの要る操作が拒否されるか、
+#   API が 400（Auto mode needs a newer version of Claude Code）で断る。計画は日をまたいで動くので、日付によらず init の
+#   claude_code_version を確かめる（https://code.claude.com/docs/en/auto-mode-classifier-billing#when-the-fallback-ends 、
+#   https://code.claude.com/docs/en/agent-sdk/typescript の SDKSystemMessage。2026-12-19 に文書で確かめた）
 HOOKS_ON = "shipstack-hooks-on"
+AUTO_MODE_MIN_VERSION = (2, 1, 345)
 # 権限のモードの別名（init の permissionMode は別名を使わない）。
 PERMISSION_MODE_ALIASES = {"manual": "default"}
 # ワーカーのエフォート。指揮役が --effort で渡す（設定ファイルの modelSettings・effortLevel より強く、
@@ -1972,6 +1977,12 @@ RETRY_ERRORS = {"rate_limit": "利用上限か流量の制限", "overloaded": "A
                 "unknown": "通信の失敗など"}
 
 
+def claude_version(text) -> tuple[int, ...] | None:
+    """init の claude_code_version（例: 2.1.353）を比べられる形にする。読めなければ None（確かめない）。"""
+    match = re.match(r"(\d+)\.(\d+)\.(\d+)", text) if isinstance(text, str) else None
+    return tuple(int(n) for n in match.groups()) if match else None
+
+
 def launch_problems(init: dict, hooks_on: bool) -> list[str]:
     """ワーカーの system/init と、それより前に流れたフックの記録から、動かしてはいけない理由を返す（無ければ空）。"""
     problems = []
@@ -1981,6 +1992,12 @@ def launch_problems(init: dict, hooks_on: bool) -> list[str]:
         problems.append(f"ワーカーが {wanted} ではなく {mode} の権限のモードで始まりました。auto mode が使えない（設定の disableAutoMode、"
                         "auto mode に対応していないモデル、サーバー側で止まっている）と Manual で始まり、書き込みがすべて誰にも聞かずに"
                         "拒否されます。claude を開いて auto mode に切り替えられるかを確かめます")
+    version = claude_version(init.get("claude_code_version"))
+    if mode == "auto" and version and version < AUTO_MODE_MIN_VERSION:
+        need = ".".join(map(str, AUTO_MODE_MIN_VERSION))
+        problems.append(f"ワーカーの Claude Code が {init.get('claude_code_version')} です。2027-02-16 から auto mode は {need} より前の版で"
+                        "確かめの要る操作を拒否するか、API の 400（Auto mode needs a newer version of Claude Code）で止まります。"
+                        f"claude update で {need} 以上にしてから打ち直します")
     if PLUGIN and not any(p.get("name") == PLUGIN for p in init.get("plugins") or []):
         errors = "、".join(f"{e.get('plugin')}: {e.get('message')}" for e in init.get("plugin_errors") or []) or "エラーの記録なし"
         problems.append(f"ワーカーに {PLUGIN} プラグインが読み込まれませんでした（{errors}）。--plugin-dir {PLUGIN_ROOT} を確かめます")
