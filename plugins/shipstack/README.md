@@ -110,7 +110,7 @@ claude plugin install shipstack@linto-dev
 
 ## エフォート
 
-Claude Opus 5.5 の公式の推奨（既定の `medium` から始めて明示し、上げるのは差を測った仕事だけ）に沿って、手順ごとに決めています。
+Claude Code の既定のモデル（多くのプランで Claude Opus 5.6、Enterprise では Opus 5.5。どちらも既定は `medium`）の公式の推奨（既定の `medium` から始めて明示し、上げるのは差を測った仕事だけ）に沿って、手順ごとに決めています。
 
 | 手順 | エフォート | 決める所 |
 | --- | --- | --- |
