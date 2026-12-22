@@ -118,13 +118,13 @@
     },
     {
       "id": "model-effort-guidance",
-      "claim": "既定のモデルは Claude Opus 5.5 で、既定のエフォートは medium。公式は medium から始め、上げるのは差を測った仕事だけにするよう勧める（shipstack の手順ごとのエフォートの根拠）",
+      "claim": "既定のモデルは多くのプランで Claude Opus 5.6、Enterprise では Opus 5.5（2.1.354 から）で、どちらも既定のエフォートは medium。公式は medium から始めて明示し、上げるのは差を測った仕事だけにするよう勧める。Opus 5.6 では同じ水準でも Opus 5.5 と思考の量が違うので、水準を測り直すよう勧める（shipstack の手順ごとのエフォートの根拠）",
       "documented": true,
       "pages": ["cc-model-config", "api-effort", "api-models-overview", "api-model-deprecations", "api-release-notes"],
       "keywords": ["Opus", "Sonnet", "Haiku", "Fable", "default model", "default effort"],
       "used_in": ["plugins/shipstack/README.md", "plugins/shipstack/docs/cli.md", "plugins/shipstack/skills/writing-implementation-plan/references/plan-format.md", "plugins/shipstack/bin/shipstack"],
       "verify": "文書の model-config と、platform の effort・models overview・model deprecations",
-      "verified": "2.1.327（2026-11-18、文書）"
+      "verified": "2.1.354（2026-12-21、文書）"
     },
     {
       "id": "stream-event-init",

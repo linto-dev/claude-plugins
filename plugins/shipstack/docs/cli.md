@@ -59,12 +59,12 @@
 
 指揮役は、ワーカーに `--effort` でエフォートを渡します。手順ごとの値は [README の「エフォート」](../README.md#エフォート)、フェーズの基準は [plan-format.md の「フェーズ表」](../skills/writing-implementation-plan/references/plan-format.md#フェーズ表) にあります。フェーズ表に「エフォート」の列の無い前の版の計画は、全フェーズが `high` で動きます。
 
-- **根拠**: 公式の説明（[Claude Code](https://code.claude.com/docs/en/model-config#adjust-effort-level)、[API](https://platform.claude.com/docs/en/build-with-claude/effort)。2026-11-18 に読んだ）。Claude Opus 5.5 の既定は `medium` で、「`medium` から始めて明示し、前のモデルの設定を持ち越さず、自分の課題で水準を比べる。`xhigh` と `max` は差を測った仕事にだけ使う」。`medium` は「新しい機能の実装のような、範囲のはっきりした日々の開発」、`high` は「既存のコードベースのバグを直すような、検証が要り端が出やすい仕事」に当たる。前の版は何も渡さず、設定ファイルの値（ある利用者は `xhigh`）で全手順が動いていた
+- **根拠**: 公式の説明（[Claude Code](https://code.claude.com/docs/en/model-config#adjust-effort-level)、[API](https://platform.claude.com/docs/en/build-with-claude/effort)。2026-12-21 に読んだ）。Claude Code の既定のモデルは、多くのプランで Claude Opus 5.6、Enterprise では Opus 5.5（2.1.354 から）。どちらも既定は `medium` で、「`medium` から始めて明示し、前のモデルの設定を持ち越さず、自分の課題で水準を比べる。品質が保てるところは `low`、品質の伸びが費用に見合うところだけ上げる。`xhigh` と `max` は差を測った仕事にだけ使う」。Opus 5.6 は同じ水準でも Opus 5.5 と思考の量が違うので、公式は水準を測り直すよう勧める（下の「流し比べ」）。`medium` は「新しい機能の実装のような、範囲のはっきりした日々の開発」、`high` は「既存のコードベースのバグを直すような、検証が要り端が出やすい仕事」に当たる。前の版は何も渡さず、設定ファイルの値（ある利用者は `xhigh`）で全手順が動いていた
 - **効く順**: `CLAUDE_CODE_EFFORT_LEVEL` ＞ スキルの frontmatter の `effort`（スキルが動いている間）＞ 会話で選んだ水準 ＞ `--effort` ＞ 設定ファイル（`modelSettings`・`effortLevel`）＞ モデルの既定。`--effort` は設定ファイルより強いので、`~/.claude/settings.json` で `xhigh` にしていても、ワーカーは表の値で動く。ワーカーのスキルの frontmatter には `effort` を書かない（書くと `--effort` が効かなくなる）
 - **全ワーカーを 1 つの値で動かす**（流し比べなど）: `CLAUDE_CODE_EFFORT_LEVEL=high shipstack run …` と打つ。指揮役は始めにそう知らせ、`history.jsonl` にもその値を残す
 - **効いた値を確かめる**: `usage` の「モデル（エフォート）」の列は、会話の記録にある実際の値を出す
 - **流し比べ**: 公式は自分の課題で水準を比べるよう勧める。終わった計画から性格の違うフェーズ（新しいものを足すだけ、既存の振る舞いを変える、など）を選び、同じ起点のコミットから水準を変えて流し、`usage` の時間とトークン、完了の条件と検査、止まったか、手戻りを比べる
-- 要件定義と計画（`defining-requirements`・`writing-implementation-plan`）と、その点検は `high`（各スキルの frontmatter）。対話のスキルの `effort` は、スキルが動いたターンの終わりまでしか効かない（AskUserQuestion の答えはターンの中）。後から普通のメッセージで頼むと、会話の水準（設定ファイル、無ければ Opus 5.5 の `medium`）に戻る。`allowed-tools` の事前の許可も、次のメッセージで外れる。このため 2 つのスキルは、報告の前の問いをすべて AskUserQuestion で行い、文章で聞いて答えを待たない
+- 要件定義と計画（`defining-requirements`・`writing-implementation-plan`）と、その点検は `high`（各スキルの frontmatter）。対話のスキルの `effort` は、スキルが動いたターンの終わりまでしか効かない（AskUserQuestion の答えはターンの中）。後から普通のメッセージで頼むと、会話の水準（設定ファイル、無ければモデルの既定の `medium`）に戻る。`allowed-tools` の事前の許可も、次のメッセージで外れる。このため 2 つのスキルは、報告の前の問いをすべて AskUserQuestion で行い、文章で聞いて答えを待たない
 
 ### CI を待たない
 

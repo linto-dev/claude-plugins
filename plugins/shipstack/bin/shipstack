@@ -129,9 +129,10 @@ AUTO_MODE_MIN_VERSION = (2, 1, 345)
 # 権限のモードの別名（init の permissionMode は別名を使わない）。
 PERMISSION_MODE_ALIASES = {"manual": "default"}
 # ワーカーのエフォート。指揮役が --effort で渡す（設定ファイルの modelSettings・effortLevel より強く、
-# CLAUDE_CODE_EFFORT_LEVEL とスキルの frontmatter の effort より弱い）。Opus 5.5 の既定は medium で、公式は「medium から始め、
-# 自分の課題で水準を比べ、xhigh と max は差を測った仕事にだけ使う」とする。medium は範囲のはっきりした新しい機能の実装、
-# high は既存のコードを直すような、検証が要り端が出やすい仕事（2026-11-18 に読んだ）。
+# CLAUDE_CODE_EFFORT_LEVEL とスキルの frontmatter の effort より弱い）。既定のモデル（多くのプランで Opus 5.6、Enterprise では
+# Opus 5.5）の既定は medium で、公式は「medium から始めて明示し、自分の課題で水準を比べ、xhigh と max は差を測った仕事に
+# だけ使う」とする。medium は範囲のはっきりした新しい機能の実装、high は既存のコードを直すような、検証が要り端が出やすい仕事
+# （2026-12-21 に読んだ）。
 # https://code.claude.com/docs/en/model-config#adjust-effort-level
 # https://platform.claude.com/docs/en/build-with-claude/effort
 EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
