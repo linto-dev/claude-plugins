@@ -48,13 +48,13 @@
     },
     {
       "id": "cli-permission-auto",
-      "claim": "--permission-mode auto でワーカーが auto mode で動く。auto mode が使えない環境では Manual mode で始まる（2.1.323 から）",
+      "claim": "--permission-mode auto でワーカーが auto mode で動く。auto mode が使えない環境では Manual mode で始まる（2.1.323 から）。2027-02-16 から auto mode はサーバー側の確かめを要り、2.1.345 より前の版では確かめの要る操作が拒否されるか、API が 400（Auto mode needs a newer version of Claude Code）で断る。指揮役は init の claude_code_version が 2.1.345 より前のワーカーを止める",
       "documented": true,
-      "pages": ["cc-permission-modes", "cc-headless", "cc-cli-reference"],
+      "pages": ["cc-permission-modes", "cc-headless", "cc-cli-reference", "cc-errors"],
       "keywords": ["--permission-mode", "defaultMode", ["auto mode", "-p"], ["auto mode", "headless"], ["auto mode", "unavailable"], ["auto mode", "manual mode"]],
       "used_in": ["plugins/shipstack/bin/shipstack"],
       "verify": "文書の permission-modes と、ワーカーの system/init の permissionMode",
-      "verified": "2.1.327（2026-11-18、文書）"
+      "verified": "2.1.353（2026-12-19、文書。2.1.345 より前の版が 2027-02-16 から拒否されることは未実測）"
     },
     {
       "id": "cli-permission-prompts-none",
@@ -128,7 +128,7 @@
     },
     {
       "id": "stream-event-init",
-      "claim": "stream-json の system/init（SessionStart のフックの記録の後、モデルを呼ぶ前）に、permissionMode、読み込んだプラグインの一覧（plugins の name・path）、plugin_errors が載る。auto mode が使えずに Manual で始まった会話の permissionMode は default。指揮役はこれを読み、合わないワーカーをモデルを呼ぶ前に止める",
+      "claim": "stream-json の system/init（SessionStart のフックの記録の後、モデルを呼ぶ前）に、permissionMode、読み込んだプラグインの一覧（plugins の name・path）、plugin_errors、claude_code_version が載る。auto mode が使えずに Manual で始まった会話の permissionMode は default。指揮役はこれを読み、合わないワーカーをモデルを呼ぶ前に止める",
       "documented": true,
       "pages": ["cc-headless", "cc-permission-modes"],
       "keywords": ["system/init", ["init", "permissionMode"], "init event", "plugin_errors", ["init", "plugins"]],

@@ -1187,6 +1187,21 @@ class RunTest(Fixture):
         self.assertIn("✓ demo-p1", again.stdout)
         self.assertNotIn("--resume", self.worker_calls()[1]["argv"])
 
+    def test_worker_on_old_claude_code_is_stopped(self):
+        """2.1.345 より前の Claude Code のワーカーは、2027-02-16 から auto mode で拒否されるか 400 で止まるので、モデルを呼ぶ前に止める。"""
+        proc = self.run_plan(env={"FAKE_CLAUDE_VERSION": "2.1.344"})
+        self.assert_stopped_at_launch(proc, "ワーカーの Claude Code が 2.1.344 です")
+
+    def test_claude_version_check(self):
+        shipstack = load_shipstack()
+        self.assertEqual(shipstack.claude_version("2.1.345 (Claude Code)"), (2, 1, 345))
+        self.assertIsNone(shipstack.claude_version(None))
+        self.assertIsNone(shipstack.claude_version("unknown"))
+        base = {"permissionMode": "auto", "plugins": [{"name": shipstack.PLUGIN}]}
+        self.assertEqual(shipstack.launch_problems({**base, "claude_code_version": "2.1.345"}, True), [])
+        self.assertEqual(shipstack.launch_problems(base, True), [])  # 版が無い init は確かめない
+        self.assertEqual(len(shipstack.launch_problems({**base, "claude_code_version": "2.1.300"}, True)), 1)
+
     def test_worker_without_hooks_is_stopped(self):
         """--settings のフックが動かない会話（--bare など）では、決まりのフックが効かないので止める。"""
         proc = self.run_plan(env={"FAKE_CLAUDE_NO_HOOKS": "1"})
