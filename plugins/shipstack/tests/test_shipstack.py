@@ -942,6 +942,7 @@ class RunTest(Fixture):
             self.assertIn(load_shipstack().HOOKS_ON, settings["hooks"]["SessionStart"][0]["hooks"][0]["command"])
             self.assertIs(settings["ultracode"], False)
             self.assertIs(settings["disableAllHooks"], False)
+            self.assertIs(settings["switchModelsOnFlag"], True)
             # 指揮役と同じ版のスキルで動かす
             self.assertEqual(call["argv"][call["argv"].index("--plugin-dir") + 1], str(PLUGIN_ROOT))
         self.assertFalse((self.plan / ".runs" / "active.json").exists())
@@ -1028,7 +1029,8 @@ class RunTest(Fixture):
         argv = self.worker_calls()[0]["argv"]
         settings = json.loads(argv[argv.index("--settings") + 1])
         self.assertEqual(settings["permissions"], {"allow": ["Bash(gh pr edit * --add-label preview)", "Bash(gh pr view *)"]})
-        self.assertEqual(list(settings), ["permissions", "hooks", "ultracode", "disableAllHooks", "autoMode"])
+        self.assertEqual(list(settings), ["permissions", "hooks", "ultracode", "disableAllHooks", "switchModelsOnFlag",
+                                          "autoMode"])
         self.assertEqual(argv[-2:], ["--add-dir", str(self.plan)])  # --add-dir は値をいくつでも取るので最後のまま
         dry = self.run_plan("--dry-run")
         self.assertIn("--settings '{\"permissions\"", dry.stdout)
@@ -1235,6 +1237,39 @@ class RunTest(Fixture):
         self.assertIn("--resume", self.worker_calls()[-1]["argv"])
         self.assertTrue(self.session_of(self.worker_calls()[-1]).endswith(f"{session}.jsonl")
                         or self.session_of(self.worker_calls()[-1]) == session)
+
+    # ---- 安全分類器に当たったワーカー
+
+    def test_a_model_switch_is_shown_and_recorded(self):
+        """安全分類器に当たって別のモデルに切り替わったら、そのまま続け、画面と history.jsonl に残す。"""
+        proc = self.run_plan("--once", env={"FAKE_CLAUDE_SWITCH": "demo-p1"})
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("モデルを claude-opus-5-6 から claude-opus-5-5 に切り替えて続けています", proc.stdout)
+        self.assertIn("、安全分類器で claude-opus-5-5 に切り替え）", proc.stdout)
+        entry = self.history()[0]
+        self.assertTrue(entry["ok"])
+        self.assertEqual(entry["model_switches"], [{"from": "claude-opus-5-6", "to": "claude-opus-5-5"}])
+
+    def test_a_refused_worker_is_not_resumed_automatically(self):
+        """断られた会話を同じモデルで再開しても、また断られうる。自動では再開せず、打ち直せば同じ会話の続きから進む。"""
+        proc = self.run_plan("--once", env={"FAKE_CLAUDE_REFUSE": "demo-p1", "SHIPSTACK_RESUME_PAUSE": "0"})
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertIn("demo-p1 が安全分類器に当たって止まりました（claude-opus-5-6）", proc.stdout)
+        self.assertIn("SHIPSTACK_MODEL=<モデル>", proc.stdout)
+        self.assertEqual(len(self.worker_calls()), 1)
+        self.assertEqual(self.history()[0]["refused"], "claude-opus-5-6")
+        again = self.run_plan("--once", env={"SHIPSTACK_MODEL": "claude-opus-5-5"})
+        self.assertEqual(again.returncode, 0, again.stdout + again.stderr)
+        argv = self.worker_calls()[-1]["argv"]
+        self.assertIn("--resume", argv)
+        self.assertEqual(argv[argv.index("--model") + 1], "claude-opus-5-5")
+
+    def test_a_refusal_the_worker_worked_past_still_resumes(self):
+        """サブエージェントが断られただけなら、その後の通信の失敗は、これまでどおり自動で再開する。"""
+        proc = self.run_plan("--once", env={"FAKE_CLAUDE_REFUSE_SUBAGENT": "demo-p1", "SHIPSTACK_RESUME_PAUSE": "0"})
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(len(self.worker_calls()), 2)
+        self.assertNotIn("refused", self.history()[0])
 
     # ---- 途中で切れたワーカー
 
