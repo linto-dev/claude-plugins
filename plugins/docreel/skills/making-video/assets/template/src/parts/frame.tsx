@@ -20,7 +20,7 @@ import { mixColor } from "@/lib/palette";
 import { Phrase } from "@/lib/phrase";
 import type { TimedStep } from "@/lib/step";
 import type { ChapterPos } from "@/lib/timeline";
-import { stepStarts, toFrames, VOICE_DELAY } from "@/lib/timing";
+import { stepStarts, toFrames, VOICE_DELAY, voiceDelayOf } from "@/lib/timing";
 import { cn } from "@/lib/utils";
 import { ChapterRail } from "./nav";
 
@@ -145,13 +145,14 @@ const StageBar: React.FC<{
   );
 };
 
-/** ステップごとの読み上げ。ステップの頭から VOICE_DELAY 秒後（＋ delay 秒）に鳴らす */
+/**
+ * ステップごとの読み上げ。ステップの頭から、話し始めの秒数（voiceDelayOf。ふつうは VOICE_DELAY、
+ * シーンの最初のステップと wait を書いたステップは、画面の切り替えが終わった後）に鳴らす
+ */
 export const Narration: React.FC<{
   voice: string;
   steps: readonly TimedStep[];
-  /** 全体を遅らせる秒数（表紙で題名が出そろってから読むときなど） */
-  delay?: number;
-}> = ({ voice, steps, delay = 0 }) => {
+}> = ({ voice, steps }) => {
   const { fps } = useVideoConfig();
   const { starts } = useMemo(() => stepStarts(steps, fps), [steps, fps]);
   return (
@@ -161,7 +162,7 @@ export const Narration: React.FC<{
           <Sequence
             key={i}
             name={`読み上げ ${i + 1}`}
-            from={starts[i] + toFrames(VOICE_DELAY + delay, fps)}
+            from={starts[i] + toFrames(voiceDelayOf(s), fps)}
             durationInFrames={Math.ceil(s.voice * fps) + 2}
             layout="none"
           >
@@ -209,9 +210,12 @@ const Caption: React.FC<{ steps: readonly TimedStep[] }> = ({ steps }) => {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
+  // 新しい字幕は、話し始めを待つ分（wait）だけ遅れて出る
   const inP = ramp(
     frame,
-    start + (index === 0 ? 0.2 : 0.17) * fps,
+    start +
+      (voiceDelayOf(steps[index]) - VOICE_DELAY + (index === 0 ? 0.2 : 0.17)) *
+        fps,
     0.33 * fps,
     EASE_OUT,
   );

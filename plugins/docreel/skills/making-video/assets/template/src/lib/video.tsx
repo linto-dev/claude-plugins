@@ -22,6 +22,7 @@ import {
   LAYOUT_ROOT,
   type LayoutReport,
   measureLayout,
+  visibleTexts,
 } from "./layout";
 import type { Script, TimedStep } from "./step";
 import {
@@ -30,6 +31,7 @@ import {
   type PlanEntry,
   type VideoMeta,
   type VoiceSeconds,
+  withSceneWaits,
   withVoice,
 } from "./timeline";
 
@@ -41,7 +43,7 @@ export const createKit = <const P extends readonly PlanEntry[]>(o: {
   voiceSeconds: VoiceSeconds;
 }) => {
   type K = P[number]["key"];
-  const steps = withVoice(o.script, o.voiceSeconds);
+  const steps = withSceneWaits(o.plan, withVoice(o.script, o.voiceSeconds));
   const chapters = chapterPositions(o.plan, o.meta);
   /** SceneFrame やシーンの型に渡す値（見出し・台本・音声・段階・章の位置） */
   const frameOf = (key: K): Frame => {
@@ -168,6 +170,7 @@ const LayoutProbe: React.FC = () => {
       const report: LayoutReport = {
         frame,
         issues: measureLayout(root, WIDTH),
+        texts: visibleTexts(root),
       };
       console.log(`${LAYOUT_LOG}${JSON.stringify(report)}`);
       done = true;

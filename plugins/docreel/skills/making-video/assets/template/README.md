@@ -24,14 +24,14 @@ npm i --loglevel=error                  # 依存関係
 npm run new-video -- <slug>             # 新しい動画のフォルダを作り、Root.tsx に登録する（見本を写す）
 npm run voice -- <slug>                 # 読み上げ（public/voice/<slug>/ と src/videos/<slug>/voice.ts）
 npm run storyboard -- <slug>            # 絵コンテ（STORYBOARD.md）を作り直す
-npm run check-layout -- <slug> [scene...]  # 配置の検査（はみ出し・重なり・小さい文字・字体。1 分ほど）
+npm run check-layout -- <slug> [scene...]  # 配置の検査（はみ出し・重なり・小さい文字・字体・切り替えの途中の声。1 分ほど）
 npm run render -- <slug>                # 書き出し → 音量の仕上げ → 概要欄（out/）
 npm run chapters -- <slug>              # 概要欄のチャプターとクレジットだけを作り直す
 npm run check                           # Biome で整形し、直せる lint の指摘を直す
 npm run lint                            # Biome・型（tsc）・knip を検査
 ```
 
-- 見た目は画像で確かめず、`npm run check-layout` が各ステップの配置を DOM で測って確かめる（区画の外・文字の切れ・箱からのはみ出し・文字どうしの重なり・線や箱の縁にかかる文字・21px 未満の文字・字体の読み込み・仮のシーン）。指摘があれば終了コード 1 で、全部の指摘は `out/layout-<slug>.json`。`--save` を付けると、指摘のあったフレームを `out/layout/<slug>/` に残す
+- 見た目は画像で確かめず、`npm run check-layout` が各ステップの配置を DOM で測って確かめる（区画の外・文字の切れ・箱からのはみ出し・文字どうしの重なり・線や箱の縁にかかる文字・21px 未満の文字・字体の読み込み・仮のシーン・画面の切り替えの途中で話し始めるステップ）。指摘があれば終了コード 1 で、全部の指摘は `out/layout-<slug>.json`。`--save` を付けると、指摘のあったフレームを `out/layout/<slug>/` に残す
 - 意図して重ねる飾り（取り消し線など）は、要素に `LAYOUT_IGNORE`（`src/lib/layout.ts`）を付けて検査から外す
 - `npm run render` は `out/<slug>.mp4`（公開用。統合ラウドネス -15 LUFS・トゥルーピーク -1.5 dBTP 以下）と `out/<slug>-description.txt`（概要欄）を作る。書き出したままの動画（`out/<slug>.render.mp4`）は、音量の仕上げが済むと消える。40 分の動画で 15 分ほど（並列数は `src/lib/config.ts` の `RENDER_CONCURRENCY`）
 - macOS では、MacBook の蓋を閉じて画面が無いまま（外部ディスプレイも無いまま）動かすと、`npm run check-layout`・`npm run render` がブラウザの読み込みで止まる（Remotion の Chrome Headless Shell がページを描けない）。蓋を開けて動かすか、`DOCREEL_CHROME_MODE=chrome-for-testing` を付ける（Chrome for Testing を使う。初回に node_modules/.remotion/ へ落とし、展開して約 390 MB。書き出しは約 5 倍遅い）

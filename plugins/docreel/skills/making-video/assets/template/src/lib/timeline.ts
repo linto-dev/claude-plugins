@@ -1,7 +1,15 @@
 // 動画全体の並び（plan.ts）と台本（script.ts）と音声の長さ（voice.ts）から、シーンの位置と長さを出す。
 // 動画本体（src/lib/video.tsx）と scripts/（絵コンテ・チャプター・静止画）が同じ計算を使う。
 import type { Script, TimedStep } from "./step.ts";
-import { stepStarts, TRANSITION, toFrames } from "./timing.ts";
+import {
+  OPENING_SETTLE,
+  SCENE_SETTLE,
+  stepStarts,
+  TRANSITION,
+  toFrames,
+  VOICE_DELAY,
+  voiceDelayOf,
+} from "./timing.ts";
 
 /** 動画全体の情報（plan.ts の VIDEO） */
 export type VideoMeta = {
@@ -59,6 +67,28 @@ export const withVoice = <K extends string>(
       ),
     ]),
   ) as unknown as Record<K, readonly TimedStep[]>;
+
+/**
+ * シーンの最初のステップの話し始め（wait）を、シーンの切り替えが終わって図が出そろった後にする。
+ * 最初のシーンは動画の頭で題や図が出そろうまで（OPENING_SETTLE）、2 つ目からは切り替えとその後の間（TRANSITION ＋ SCENE_SETTLE）を待つ。
+ * 台本に書いた wait が長ければそちらを使う。動画本体（createKit）と scripts/（load.ts）の両方がこれを通す
+ */
+export const withSceneWaits = <K extends string>(
+  plan: readonly (PlanEntry & { key: K })[],
+  steps: Record<K, readonly TimedStep[]>,
+): Record<K, readonly TimedStep[]> => {
+  const out = { ...steps };
+  plan.forEach((p, i) => {
+    const head = out[p.key];
+    if (!head?.length) return;
+    const need =
+      i === 0 ? VOICE_DELAY + OPENING_SETTLE : TRANSITION + SCENE_SETTLE;
+    out[p.key] = head.map((s, j) =>
+      j === 0 ? { ...s, wait: Math.max(voiceDelayOf(s), need) } : s,
+    );
+  });
+  return out;
+};
 
 export type TimelineScene<P extends PlanEntry = PlanEntry> = {
   readonly plan: P;

@@ -8,6 +8,12 @@ export type Step = {
   readonly extra?: number;
   /** 読み終えたあとに置く間（秒）。考える時間のカウントダウンなどに使う */
   readonly hold?: number;
+  /**
+   * ステップの頭から話し始めるまでの秒数。省略すると VOICE_DELAY（src/lib/timing.ts）。
+   * ステップの頭で画面を切り替える（前の図を消して別の図を出す）ときに書き、切り替えが終わってから話す。
+   * シーンの最初のステップは、シーンの切り替えを待つ値を withSceneWaits が付けるので書かなくてよい（DESIGN.md の「話し始め」）
+   */
+  readonly wait?: number;
 };
 
 /** 台本。キーはシーンのキー（plan.ts の PLAN の key） */

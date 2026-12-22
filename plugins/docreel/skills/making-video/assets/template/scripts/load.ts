@@ -10,6 +10,7 @@ import {
   type PlanEntry,
   type VideoMeta,
   type VoiceSeconds,
+  withSceneWaits,
   withVoice,
 } from "../src/lib/timeline.ts";
 import { withProjectBundler } from "./bundle.ts";
@@ -124,8 +125,11 @@ export const loadVideo = async (slug: string | undefined, usage: string) => {
   // 音声がまだ無いときは、読み上げの長さを文字数から見積もる（6.6 字/秒。VOICEVOX の話速 1.1 のとき）。
   // 字幕の無い表紙なども、読み上げの分だけ長く見積もれる。動画本体は音声ができるまで字幕の長さだけで動く
   // steps: 今の動画本体と同じステップ（配置の検査の時点に使う）。planned: 絵コンテ・チャプター用（音声が無ければ見積もり）
-  const steps = withVoice(SCRIPT, VOICE_SECONDS);
-  const planned = voiced ? steps : withVoice(SCRIPT, estimateVoice(SCRIPT));
+  // シーンの頭の話し始めの間（withSceneWaits）も、動画本体（createKit）と同じく足す
+  const steps = withSceneWaits(PLAN, withVoice(SCRIPT, VOICE_SECONDS));
+  const planned = voiced
+    ? steps
+    : withSceneWaits(PLAN, withVoice(SCRIPT, estimateVoice(SCRIPT)));
   const timeline = buildTimeline(PLAN, planned, FPS);
   return {
     slug,

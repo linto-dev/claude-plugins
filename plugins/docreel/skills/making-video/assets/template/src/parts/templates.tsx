@@ -74,7 +74,7 @@ export const TitleScene: React.FC<{
         </div>
       ) : null}
       {frame.voice ? (
-        <Narration voice={frame.voice} steps={frame.steps} delay={0.6} />
+        <Narration voice={frame.voice} steps={frame.steps} />
       ) : null}
     </div>
   );

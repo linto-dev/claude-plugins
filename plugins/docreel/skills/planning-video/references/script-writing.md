@@ -28,6 +28,8 @@ export const VIDEO = {
 
 export const PLAN = [
   { key: "title", chapter: "", title: "表紙", parts: "TitleScene", visual: "題・副題・出典" },
+  { key: "opening", chapter: "", title: "この動画で分かること", parts: "OpeningScene",
+    visual: "答える問い（予想させる）→ 見終えるとできること 2〜3 行" },
   { key: "addr", chapter: "1｜IP アドレス", title: "ネットワーク部とホスト部", mark: "IP アドレス",
     parts: "自作（アドレスの帯）", visual: "32 ビットの帯を左右に分け、/24 の境目を動かす" },
   // …

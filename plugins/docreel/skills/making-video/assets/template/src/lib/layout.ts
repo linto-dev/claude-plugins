@@ -17,7 +17,8 @@ export type IssueKind =
   | "corner"
   | "small"
   | "font"
-  | "placeholder";
+  | "placeholder"
+  | "switch";
 
 export const ISSUE_LABEL: Record<IssueKind, string> = {
   outside: "区画の外に出る",
@@ -30,6 +31,7 @@ export const ISSUE_LABEL: Record<IssueKind, string> = {
   small: "文字が小さい（21px 未満）",
   font: "字体が読み込まれていない",
   placeholder: "仮のシーン（作成中）",
+  switch: "画面の切り替えの途中で話し始める",
 };
 
 export type LayoutIssue = {
@@ -41,7 +43,12 @@ export type LayoutIssue = {
   /** 画面の位置 [x, y, 幅, 高さ]（px） */
   rect: readonly [number, number, number, number];
 };
-export type LayoutReport = { frame: number; issues: LayoutIssue[] };
+export type LayoutReport = {
+  frame: number;
+  issues: LayoutIssue[];
+  /** 出ている文字と濃さ（visibleTexts）。話し始めの検査が、ステップの前後で比べる */
+  texts?: Record<string, number>;
+};
 
 /** 区画の印。この要素の子孫は、その区画に収まるかを測る（SceneFrame が付ける。画面全体を使う型は "safe"） */
 export const layoutArea = (area: AreaName) => ({ "data-layout-area": area });
@@ -160,6 +167,44 @@ export const fontLoaded = (root: Element) => {
     width(`700 40px "${FONT_FAMILY}", monospace`) !==
     width("700 40px monospace");
   return fontReady;
+};
+
+/**
+ * 画面に出ている文字の一覧（文字 → 濃さ。区画の中の、検査から外していない文字だけ）。
+ * 話し始めの検査（scripts/check-layout.ts）が、前のステップの落ち着いた時点と、このステップの話し始め・落ち着いた時点を比べ、
+ * 画面を切り替えるステップで、前の図が消えきる前や次の図が出る前に話し始めていないかを見る
+ */
+export const visibleTexts = (root: Element): Record<string, number> => {
+  const out: Record<string, number> = {};
+  const cache = new Map<Element, number>();
+  const opacity = (el: Element | null): number => {
+    if (!el || el === document.documentElement) return 1;
+    const hit = cache.get(el);
+    if (hit !== undefined) return hit;
+    const s = getComputedStyle(el);
+    const own =
+      s.visibility === "hidden" || s.display === "none"
+        ? 0
+        : Number.parseFloat(s.opacity);
+    const v = own * opacity(el.parentElement);
+    cache.set(el, v);
+    return v;
+  };
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const owner = n.parentElement;
+    if (!owner || !n.textContent?.replace(/⁠/g, "").trim()) continue;
+    if (owner.closest("[data-layout-ignore]")) continue;
+    const area = owner
+      .closest("[data-layout-area]")
+      ?.getAttribute("data-layout-area");
+    if (!area || !(area in AREAS)) continue;
+    const o = opacity(owner);
+    if (o < 0.05) continue;
+    const t = snippet(owner.textContent);
+    out[t] = Math.max(out[t] ?? 0, Math.round(o * 100) / 100);
+  }
+  return out;
 };
 
 /** 1 フレームぶんの配置を測る（ブラウザの中で、動画の一番外の要素 root の中だけを測る） */

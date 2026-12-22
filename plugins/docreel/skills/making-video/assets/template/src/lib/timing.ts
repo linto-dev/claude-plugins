@@ -16,6 +16,17 @@ export const VOICE_DELAY = 0.27;
 const VOICE_TAIL = 0.47;
 /** シーンの切り替えで前後のシーンが重なる秒数 */
 export const TRANSITION = 0.6;
+/**
+ * シーンの切り替え（TRANSITION）が終わってから、新しいシーンの図が出そろうまでの秒数。
+ * シーンの最初のステップは、切り替えとこの間を待ってから話す（切り替えの途中で話し始めない。2026-12-22）
+ */
+export const SCENE_SETTLE = 0.4;
+/** 動画の頭で、最初のシーンの題や図が出そろうまでの秒数（表紙で題が出そろってから話す） */
+export const OPENING_SETTLE = 0.6;
+
+/** ステップの頭から話し始めるまでの秒数（wait。書いていなければ VOICE_DELAY） */
+export const voiceDelayOf = (step: { readonly wait?: number }) =>
+  Math.max(VOICE_DELAY, step.wait ?? VOICE_DELAY);
 /** シーンの最後のステップに足す間。切り替え（TRANSITION）で声が次のシーンに重ならないようにする */
 const SCENE_END_PAD = 0.47;
 
@@ -27,11 +38,18 @@ export const readingUnits = (text: string) =>
 
 /** ステップの秒数。last はシーンの最後のステップ */
 export const stepSeconds = (step: TimedStep, last = false) => {
+  const delay = voiceDelayOf(step);
   const per = step.voice ? SEC_PER_UNIT_WITH_VOICE : SEC_PER_UNIT;
+  // 字幕も、話し始めを待つ分（wait）だけ遅れて出る
   const reading =
-    LEAD + readingUnits(step.caption) * per + TAIL + (step.extra ?? 0);
+    delay -
+    VOICE_DELAY +
+    LEAD +
+    readingUnits(step.caption) * per +
+    TAIL +
+    (step.extra ?? 0);
   const voice = step.voice
-    ? VOICE_DELAY + step.voice + VOICE_TAIL + (last ? SCENE_END_PAD : 0)
+    ? delay + step.voice + VOICE_TAIL + (last ? SCENE_END_PAD : 0)
     : 0;
   return Math.max(MIN_STEP, reading, voice) + (step.hold ?? 0);
 };
