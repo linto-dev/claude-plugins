@@ -1964,9 +1964,12 @@ def claude_command(plan: Plan, step: dict, session_id: str, resume_from: str | N
         "SessionStart": [{"hooks": [{"type": "command", "command": f"echo {HOOKS_ON} >&2", "timeout": 10}]}]}
     # 利用者とリポジトリの設定に左右されないように、ここで決める（コマンドラインの設定は、プロジェクトとユーザーの設定より強い。
     # https://code.claude.com/docs/en/settings#settings-precedence ）。ultracode が付いていると、ワーカーが手順ごとに
-    # dynamic workflow を組む。disableAllHooks が付いていると、決まりのフックが止まる。
+    # dynamic workflow を組む。disableAllHooks が付いていると、決まりのフックが止まる。switchModelsOnFlag が false だと、
+    # 安全分類器に当たった claude -p は、別のモデルに切り替えずに拒否のエラーで終わる
+    # （https://code.claude.com/docs/en/model-config#ask-before-switching 。2026-12-22 に文書で確かめた）。
     settings["ultracode"] = False
     settings["disableAllHooks"] = False
+    settings["switchModelsOnFlag"] = True
     # クラウドは読むだけ。auto mode の分類器に、止める操作（hard_deny）と、読んでよいアカウント（environment・allow）を渡す。
     settings["autoMode"] = auto_mode(plan)
     cmd += ["--settings", json.dumps(settings, ensure_ascii=False)]
@@ -2057,6 +2060,11 @@ def dispatch(plan: Plan, step: dict, root: str, resume: dict | None = None) -> d
     # 見ていたときは、ある計画の p1（2026-11-05）で、会話にあった分類器の拒否 2 回が 0 と記録された。
     tool_inputs: dict[str, str] = {}
     denials: list[dict] = []
+    # 安全分類器に当たった記録（https://code.claude.com/docs/en/agent-sdk/typescript の SDKModelRefusalFallbackMessage と
+    # SDKModelRefusalNoFallbackMessage）。切り替わったら、その後の会話は切り替え先のモデルで動く（サブエージェントが
+    # 当たったときは、サブエージェントの要求だけが切り替わる）。
+    switches: list[dict] = []
+    refused: str | None = None
     retrying: dict = {"since": None, "error": None, "count": 0, "notified": False, "shown": 0}
     hooks_on = False
     launch: list[str] = []
@@ -2107,6 +2115,15 @@ def dispatch(plan: Plan, step: dict, root: str, resume: dict | None = None) -> d
                 retrying["error"] = error
                 retrying["count"] += 1
                 continue
+            if event.get("type") == "system" and event.get("subtype") == "model_refusal_fallback":
+                switch = {"from": event.get("original_model"), "to": event.get("fallback_model")}
+                switches.append(switch)
+                print(f"    ⚠ 安全分類器に当たったので、モデルを {switch['from']} から {switch['to']} に切り替えて続けています", flush=True)
+                continue
+            if event.get("type") == "system" and event.get("subtype") == "model_refusal_no_fallback":
+                refused = event.get("original_model") or "モデル"
+                print(f"    ⚠ 安全分類器に当たり、{refused} が応答を断りました（切り替え先のモデルなし）", flush=True)
+                continue
             blocks = content_blocks(event)
             texts = [b.get("text") or "" for b in blocks if b.get("type") == "text"]
             api_error = bool(event.get("error")) or any(t.startswith("API Error") for t in texts)
@@ -2117,6 +2134,7 @@ def dispatch(plan: Plan, step: dict, root: str, resume: dict | None = None) -> d
             if event.get("type") == "assistant":
                 for block in blocks:
                     if block.get("type") == "tool_use":
+                        refused = None  # 断られたのはサブエージェントなどで、ワーカーは作業を続けている
                         args = block.get("input") or {}
                         tool_inputs[block.get("id", "")] = str(args.get("command") or args.get("file_path") or args.get("url") or "")
                     elif block.get("type") == "text" and block.get("text", "").strip() and not event.get("parent_tool_use_id"):
@@ -2152,7 +2170,7 @@ def dispatch(plan: Plan, step: dict, root: str, resume: dict | None = None) -> d
             "cost_total": final.get("total_cost_usd"),
             "cost_usd": None if final.get("total_cost_usd") is None else round(final["total_cost_usd"] - spent_before, 6),
             "permission_denials": max(len(denials), len(final.get("permission_denials") or [])), "denials": denials,
-            "launch_problems": launch}
+            "model_switches": switches, "refused": refused, "launch_problems": launch}
 
 
 def append_history(plan: Plan, entry: dict) -> None:
@@ -2284,7 +2302,7 @@ def cmd_run(args) -> int:
                 outcome = {"session_id": active["session_id"], "config_dir": active.get("config_dir"), "exit_code": 0,
                            "started": float(active["started"]), "resumes": int(active.get("resumes") or 0), "seconds": 0,
                            "api_retries": 0, "is_error": False, "result_text": "", "cost_usd": None, "cost_total": None,
-                           "permission_denials": 0, "denials": []}
+                           "permission_denials": 0, "denials": [], "model_switches": [], "refused": None}
             else:
                 ensure_checkout(plan, resuming=bool(active))
                 outcome = dispatch(plan, step, root, active)
@@ -2311,17 +2329,29 @@ def cmd_run(args) -> int:
                      "effort": effort_override() or step["effort"], "config_dir": outcome["config_dir"], "resumes": outcome["resumes"],
                      "seconds": outcome["seconds"], "cost_usd": outcome["cost_usd"], "api_retries": outcome["api_retries"],
                      "permission_denials": outcome["permission_denials"], "denials": outcome["denials"],
-                     "reports": len(new_reports)}
+                     "model_switches": outcome["model_switches"], "reports": len(new_reports)}
             if read_result(plan, step["name"], outcome["started"]) is None:
                 # 結果ファイルを書かずに終わった（API に届かないまま再試行を使い切った、応答が途切れた、など）。仕事の途中なので、
                 # 同じ会話を続きから再開する。新しいワーカーにすると、手元の変更が誰のものかわからず、最初からやり直しになる。
                 text = outcome["result_text"].strip()
                 reason = (text.splitlines()[-1] if text else f"終了コード {outcome['exit_code']}")[:300]
+                refused = outcome["refused"]
                 append_history(plan, {**entry, "ok": False, "stopped": False, "interrupted": True,
+                                      **({"refused": refused} if refused else {}),
                                       "problems": [f"ワーカーが結果ファイルを書かずに終わりました: {reason}"]})
                 record_usage(plan, outcome["session_id"])
                 active = {**(read_active(plan) or {}), "reason": reason, "cost_total": outcome["cost_total"]}
                 write_active(plan, active)
+                if refused:
+                    # 断られた内容は会話に残るので、同じ会話を同じモデルで再開しても、また断られうる
+                    # （https://code.claude.com/docs/en/errors#usage-policy-refusal ）。自動では再開せずに人に渡す。
+                    notify(f"{step['name']}: 安全分類器に当たって止まりました")
+                    say(f"■ {step['name']} が安全分類器に当たって止まりました（{refused}）: {reason}")
+                    print("  同じ会話を同じモデルで再開しても、また断られることがあるので、自動では再開しません。次のどちらかで続けます")
+                    print(f"  - 別のモデルで、この会話の続きから再開する: SHIPSTACK_MODEL=<モデル> shipstack run {plan.dir}")
+                    print("  - 新しいワーカーでやり直す: 手元の変更を片付けてから、--fresh を付けて打ち直す")
+                    print(f"  会話を開いて見る: cd {root} && {resume_command(outcome['session_id'], outcome['config_dir'])}")
+                    return 1
                 if auto_resumes < AUTO_RESUMES and not limit_reached(text):
                     auto_resumes += 1
                     say(f"↻ {step['name']} が途中で切れました（{reason}）。{resume_pause()} 秒おいて、同じ会話を続きから再開します")
@@ -2371,7 +2401,8 @@ def cmd_run(args) -> int:
                 print(f"  直したら、同じコマンドを打ち直す: shipstack run {plan.dir}")
                 return 1
             resumed = f"、途中で切れて {outcome['resumes']} 回再開" if outcome["resumes"] else ""
-            say(f"✓ {step['name']}（{outcome['seconds'] // 60} 分{ci_note(step, verified)}{resumed}）")
+            switched = f"、安全分類器で {outcome['model_switches'][-1]['to']} に切り替え" if outcome["model_switches"] else ""
+            say(f"✓ {step['name']}（{outcome['seconds'] // 60} 分{ci_note(step, verified)}{resumed}{switched}）")
             if args.once:
                 return 0
     except Stop as stop:

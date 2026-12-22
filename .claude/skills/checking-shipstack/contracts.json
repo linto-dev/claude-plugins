@@ -31,6 +31,9 @@
     "cc-settings": "https://code.claude.com/docs/en/settings.md",
     "api-effort": "https://platform.claude.com/docs/en/build-with-claude/effort.md",
     "api-skills-best-practices": "https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices.md",
+    "api-prompting-opus-5-6": "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6.md",
+    "api-whats-new-opus-5-6": "https://platform.claude.com/docs/en/models/opus-5-6/whats-new-opus-5-6.md",
+    "api-preserved-thinking": "https://platform.claude.com/docs/en/build-with-claude/preserved-thinking.md",
     "api-models-overview": "https://platform.claude.com/docs/en/models/overview.md",
     "api-model-deprecations": "https://platform.claude.com/docs/en/about-claude/model-deprecations.md",
     "api-release-notes": "https://platform.claude.com/docs/en/release-notes/overview.md"
@@ -98,9 +101,9 @@
     },
     {
       "id": "cli-session-resume",
-      "claim": "--session-id <uuid> で会話の ID を決めて始められ、--resume に会話の記録ファイルの絶対パスを渡すと、別の設定のフォルダ（CLAUDE_CONFIG_DIR）からでも同じ会話を続けられる。2.1.341 から claude -p は、ほかのアカウントか API キーで始めた会話を続ける前に止まる（段階的に展開）ので、ワーカーに CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1 を付ける（--allow-account-switch と同じ働きで、古い版では無視される）",
+      "claim": "--session-id <uuid> で会話の ID を決めて始められ、--resume に会話の記録ファイルの絶対パスを渡すと、別の設定のフォルダ（CLAUDE_CONFIG_DIR）からでも同じ会話を続けられる。2.1.341 から claude -p は、ほかのアカウントか API キーで始めた会話を続ける前に止まる（段階的に展開）ので、ワーカーに CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1 を付ける（--allow-account-switch と同じ働きで、古い版では無視される）。Claude Opus 5.6 の思考は作ったアカウントでしか使えず、ほかのアカウントで再開すると API がエラーを出さずに外す",
       "documented": true,
-      "pages": ["cc-cli-reference", "cc-sessions"],
+      "pages": ["cc-cli-reference", "cc-sessions", "api-preserved-thinking"],
       "keywords": ["--resume", "--session-id", "CLAUDE_CONFIG_DIR", ["resume", "transcript"], "allow-account-switch", "ACCOUNT_DIALOG", ["another account", "session"]],
       "used_in": ["plugins/shipstack/bin/shipstack"],
       "verify": "文書の cli-reference（--resume にパスを渡せる）と、2026-11-07 の実測。2 つのアカウントの設定のフォルダで、片方で始めた会話をもう片方から claude -p --resume <記録ファイルのパス> で続け、環境変数の有無で止まるかを流し比べる",
@@ -125,6 +128,26 @@
       "used_in": ["plugins/shipstack/README.md", "plugins/shipstack/docs/cli.md", "plugins/shipstack/skills/writing-implementation-plan/references/plan-format.md", "plugins/shipstack/bin/shipstack"],
       "verify": "文書の model-config と、platform の effort・models overview・model deprecations",
       "verified": "2.1.354（2026-12-21、文書）"
+    },
+    {
+      "id": "model-prompting-guidance",
+      "claim": "公式は、Opus 5.5 で動いているプロンプトをそのまま使い、ガイドにある振る舞いが見えたところだけを直すよう勧める。ガイドの指示文は API を直接呼ぶアプリ向けで、Claude Code には足さなくてよい。shipstack のスキルは、これに沿って Opus 5.6 向けの指示を足していない",
+      "documented": true,
+      "pages": ["api-prompting-opus-5-6", "api-whats-new-opus-5-6"],
+      "keywords": [["prompting", "Opus"]],
+      "used_in": ["plugins/shipstack/skills"],
+      "verify": "文書の Prompting Claude Opus 5.6 の冒頭と「Where to start」の表。新しい Opus が既定になったら、pages をその版のガイドに替える",
+      "verified": "2.1.355（2026-12-22、文書）"
+    },
+    {
+      "id": "model-refusal-fallback",
+      "claim": "安全分類器に当たった要求は、switchModelsOnFlag が true か未設定なら分類ごとに決まったモデルでやり直され、会話はそのモデルで続く。false の claude -p は拒否のエラーで終わる。stream-json には、切り替わると system/model_refusal_fallback（original_model・fallback_model）、やり直しが無いと system/model_refusal_no_fallback（original_model）が流れる。断られた内容が残る会話は、再開しても同じように断られうる",
+      "documented": true,
+      "pages": ["cc-model-config", "cc-errors", "api-whats-new-opus-5-6"],
+      "keywords": ["switchModelsOnFlag", "model_refusal", "REFUSAL_FALLBACK", ["flagged", "model"], ["safeguards", "flagged"]],
+      "used_in": ["plugins/shipstack/bin/shipstack", "plugins/shipstack/docs/cli.md", "plugins/shipstack/README.md"],
+      "verify": "文書の model-config の「Automatic model fallback」と「Ask before switching」、Agent SDK の SDKModelRefusalFallbackMessage と SDKModelRefusalNoFallbackMessage",
+      "verified": "2.1.355（2026-12-22、文書。本物の分類器に当てては未実測）"
     },
     {
       "id": "stream-event-init",
@@ -168,7 +191,7 @@
     },
     {
       "id": "cli-settings-precedence",
-      "claim": "--settings の値は、プロジェクト（.claude/settings.json・settings.local.json）とユーザーの設定より強い（管理者の設定より弱い）。指揮役はこれで、ワーカーの ultracode と disableAllHooks を false に決める。ultracode が true だと、Claude は大きな仕事ごとに dynamic workflow を組む",
+      "claim": "--settings の値は、プロジェクト（.claude/settings.json・settings.local.json）とユーザーの設定より強い（管理者の設定より弱い）。指揮役はこれで、ワーカーの ultracode と disableAllHooks を false に、switchModelsOnFlag を true に決める。ultracode が true だと、Claude は大きな仕事ごとに dynamic workflow を組む",
       "documented": true,
       "pages": ["cc-settings", "cc-hooks", "cc-model-config"],
       "keywords": ["ultracode", "disableAllHooks", ["settings", "precedence"], ["--settings", "override"]],

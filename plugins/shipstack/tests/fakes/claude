@@ -9,6 +9,9 @@ FAKE_CLAUDE_HANG にワーカーの名前を入れると、そのワーカーは
 FAKE_CLAUDE_UNREADABLE にワーカーの名前を入れると、そのワーカーは最初の 1 回だけ、手元を変えたところで <ログ>.unreadable に自分の PID を
 書き、指揮役の読めない行（オブジェクトでない JSON）を流して止まったままになる。
 FAKE_CLAUDE_RETRY に回数を入れると、始めにその回数だけ API の再試行の記録を流す。
+FAKE_CLAUDE_SWITCH にワーカーの名前を入れると、そのワーカーは安全分類器に当たり、別のモデルに切り替わって続ける。
+FAKE_CLAUDE_REFUSE にワーカーの名前を入れると、そのワーカーは最初の 1 回だけ、手元を変えたところで安全分類器に断られて終わる。
+FAKE_CLAUDE_REFUSE_SUBAGENT にワーカーの名前を入れると、断られた後も作業を続け、最初の 1 回だけ API の失敗で終わる。
 FAKE_CLAUDE_REPORT にフェーズの作業名を入れると、そのフェーズは shipstack report で作業や環境の問題を 1 件書いてから進める
 （作業名は付けず、指揮役が渡す SHIPSTACK_STEP に任せる）。
 FAKE_CLAUDE_LOGIN にフェーズの作業名を入れると、そのフェーズは最初の 1 回だけ、手元を変えたところで、クラウドの CLI が
@@ -113,6 +116,21 @@ def calls_for(name):
 def interrupted(name):
     """FAKE_CLAUDE_CRASH・FAKE_CLAUDE_HANG・FAKE_CLAUDE_UNREADABLE で、手元を変えたところで切れる。"""
     count = calls_for(name)
+    if os.environ.get("FAKE_CLAUDE_SWITCH") == name:
+        print(json.dumps({"type": "system", "subtype": "model_refusal_fallback", "original_model": "claude-opus-5-6",
+                          "fallback_model": "claude-opus-5-5"}), flush=True)
+    refuse = os.environ.get("FAKE_CLAUDE_REFUSE") == name
+    if count == 1 and (refuse or os.environ.get("FAKE_CLAUDE_REFUSE_SUBAGENT") == name):
+        print(json.dumps({"type": "system", "subtype": "model_refusal_no_fallback", "original_model": "claude-opus-5-6"}), flush=True)
+        error = "API Error: Opus 5.6 can't help with this. Start a new session to continue."
+        if not refuse:
+            print(json.dumps({"type": "assistant", "parent_tool_use_id": None, "message": {"content": [
+                {"type": "tool_use", "id": "toolu_fake_next", "name": "Bash", "input": {"command": "git status"}}]}}), flush=True)
+            error = "API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)"
+        print(json.dumps({"type": "assistant", "parent_tool_use_id": None, "error": "unknown",
+                          "message": {"content": [{"type": "text", "text": error}]}}), flush=True)
+        print(json.dumps({"type": "result", "is_error": True, "result": error, "total_cost_usd": count}), flush=True)
+        sys.exit(1)
     crash = os.environ.get("FAKE_CLAUDE_CRASH", "")
     if crash.rsplit(":", 1)[0] == name and count <= int(crash.rsplit(":", 1)[1]):
         error = "API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)"
