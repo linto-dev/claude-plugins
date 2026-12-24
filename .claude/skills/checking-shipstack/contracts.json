@@ -13,6 +13,7 @@
   "pages": {
     "cc-skills": "https://code.claude.com/docs/en/skills.md",
     "cc-hooks": "https://code.claude.com/docs/en/hooks.md",
+    "cc-chrome": "https://code.claude.com/docs/en/chrome.md",
     "cc-headless": "https://code.claude.com/docs/en/headless.md",
     "cc-cli-reference": "https://code.claude.com/docs/en/cli-reference.md",
     "cc-permission-modes": "https://code.claude.com/docs/en/permission-modes.md",
@@ -298,6 +299,26 @@
       "used_in": ["plugins/shipstack/scripts/guard.py", "plugins/shipstack/scripts/guard.sh", ".claude/hooks/cloud-push-guard.py"],
       "verify": "文書の hooks の「Exit code 2」と guard.py の試験",
       "verified": "2.1.327（2026-11-18、文書）"
+    },
+    {
+      "id": "cli-interactive-check-session",
+      "claim": "claude \"<プロンプト>\" は最初のプロンプト（/<プラグイン>:<スキル> を含む）で対話の会話を始め、--chrome で claude-in-chrome の道具がつながる。--permission-mode・--settings・--plugin-dir は対話の会話でも効く",
+      "documented": true,
+      "pages": ["cc-cli-reference", "cc-chrome"],
+      "keywords": ["--chrome", "claude-in-chrome", "Claude in Chrome"],
+      "used_in": ["plugins/shipstack/bin/shipstack", "plugins/shipstack/skills/verifying-release/SKILL.md"],
+      "verify": "端末で shipstack check を動かし、検証が始まってブラウザの道具が使えること",
+      "verified": "2.1.357（2026-12-24、実測）。コマンドとブラウザの項目を 1 件ずつ検証した。--add-dir を付けると、始めるときにフォルダを信頼するかを人に聞く"
+    },
+    {
+      "id": "hook-pretooluse-ask",
+      "claim": "PreToolUse のフックが permissionDecision に ask を返すと、auto mode でも分類器ではなく人に許可を聞く",
+      "documented": true,
+      "pages": ["cc-hooks"],
+      "keywords": ["permissionDecision", ["PreToolUse", "ask"]],
+      "used_in": ["plugins/shipstack/scripts/guard.py"],
+      "verify": "文書の hooks の「PreToolUse ask decisions in auto mode」と、対話の会話で本番に書き込む項目を実行したときの許可の問い",
+      "verified": "2.1.357（2026-12-24、実測）。auto mode の対話の会話で問いが出て、許可しなければ実行されない"
     },
     {
       "id": "hook-on-failure-block",

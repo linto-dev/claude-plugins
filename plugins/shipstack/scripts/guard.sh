@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 実装計画のスキルの frontmatter の hooks（PreToolUse）から呼ぶ入口。guard.py に渡す。
 #
-# 使い方: guard.sh <implement|decisions|finalize|merge-main>（標準入力に PreToolUse の JSON）
+# 使い方: guard.sh <implement|decisions|finalize|merge-main|verify>（標準入力に PreToolUse の JSON）
 #
 # フックは onFailure: block で登録する。guard.py が想定外の例外で落ちたとき（終了コード 1）や時間切れのときは、
 # Claude Code がコマンドを止める（既定の、失敗したフックはコマンドを通す扱いにしない）。

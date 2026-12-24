@@ -28,10 +28,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROLES = {"implement", "decisions", "finalize", "merge-main"}
+ROLES = {"implement", "decisions", "finalize", "merge-main", "verify"}
 # 機能の PR を作ってよい役目（最初のフェーズを実装する）。
 CAN_CREATE_PR = {"implement"}
-# 機能の PR のタイトルから WIP: を外してよい役目（仕上げだけ）。
+# 機能の PR のタイトルを変え、draft を外してよい役目（仕上げだけ）。
 CAN_FINISH_PR = {"finalize"}
 # shlex は続いた記号を 1 つのトークンにする（「);」など）。; & | ( ) だけでできたトークンは区切りとみなす。
 SEPARATOR = re.compile(r"[;&|()]+")
@@ -478,6 +478,8 @@ def check_git(args: list[str], role: str, cwd: str) -> None:
         return
     repo = Repo(cwd)
 
+    if role == "verify" and sub in ("commit", "push", "rebase", "cherry-pick", "revert", "am"):
+        deny(f"検証では git {sub} をしません。不合格は記録して報告し、直すかは利用者が決めます")
     if sub == "push":
         check_push(rest, role, repo)
     elif sub == "commit":
@@ -613,15 +615,19 @@ def check_gh(args: list[str], role: str) -> None:
         if action == "create":
             if role not in CAN_CREATE_PR:
                 deny("このスキルは PR を作りません（機能の PR は最初のフェーズが shipstack pr-create で作る）")
-            title = option_value(rest, "-t", "--title") or ""
-            if not title.startswith("WIP: "):
-                deny("機能の PR は、タイトルの先頭に「WIP: 」を付けて作ります（仕上げるまでマージしない印）")
+            if not has(rest, "-d", "--draft"):
+                deny("機能の PR は draft で作ります（gh pr create --draft。仕上げるまでマージできないようにする）")
+        if action == "ready" and role not in CAN_FINISH_PR:
+            deny("draft を外せるのは、仕上げ（finalizing-feature-pr）だけです")
+        if role == "verify" and action in ("comment", "review"):
+            deny("検証では PR に書き込みません（結果は shipstack check-record で書く）")
         if action == "edit":
             if option_value(rest, "-B", "--base") is not None:
                 deny("機能の PR の向き先（base）は変えません")
-            title = option_value(rest, "-t", "--title")
-            if title is not None and not title.startswith("WIP: ") and role not in CAN_FINISH_PR:
-                deny("タイトルの WIP: を外せるのは、仕上げ（finalizing-feature-pr）だけです")
+            if option_value(rest, "-t", "--title") is not None and role not in CAN_FINISH_PR:
+                deny("機能の PR のタイトルを変えられるのは、仕上げ（finalizing-feature-pr）だけです")
+            if role == "verify" and has(rest, "-b", "--body", "-F", "--body-file"):
+                deny("検証では PR の本文を変えません（結果は shipstack check-record で書く）")
     elif group == "api":
         method = (option_value(args, "-X", "--method") or "").upper()
         writes_fields = has(args, "-f", "-F", "--field", "--raw-field", "--input")
@@ -752,6 +758,26 @@ def check_bash(command: str, role: str, cwd: str) -> None:
     check_command(command, role, cwd)
 
 
+def production_write(command: str, cwd: str) -> dict | None:
+    """検証している計画の checks.json のうち、このコマンドが当たる、本番に書き込む項目。
+    計画の場所は、検証のスキルが最初に打つ shipstack check-list が .git の中に残す。"""
+    marker = Repo(cwd).git("rev-parse", "--path-format=absolute", "--git-path", "shipstack-check-plan")
+    if not marker or not Path(marker).exists():
+        return None
+    checks = json.loads((Path(Path(marker).read_text(encoding="utf-8").strip()) / "checks.json").read_text(encoding="utf-8"))
+    words = " ".join(command.split())
+    for item in [*checks["before_merge"], *checks["after_merge"]]:
+        if item["env"] == "production" and item["writes"] and item.get("run") and " ".join(item["run"].split()) in words:
+            return item
+    return None
+
+
+def ask(reason: str) -> None:
+    """auto mode でも、人に許可を聞かせる（https://code.claude.com/docs/en/hooks の PreToolUse の ask）。"""
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
+                                             "permissionDecisionReason": reason}}, ensure_ascii=False))
+
+
 def main() -> int:
     if len(sys.argv) != 2 or sys.argv[1] not in ROLES:
         print(f"使い方: guard.py <{'|'.join(sorted(ROLES))}>", file=sys.stderr)
@@ -762,7 +788,11 @@ def main() -> int:
     tool_input = data.get("tool_input") or {}
     cwd = data.get("cwd") or os.getcwd()
     if tool == "Bash":
-        check_bash(tool_input.get("command") or "", role, cwd)
+        command = tool_input.get("command") or ""
+        check_bash(command, role, cwd)
+        item = production_write(command, cwd) if role == "verify" else None
+        if item:
+            ask(f"本番に書き込む検証です: {item['title']}（{item['id']}）")
     return 0
 
 

@@ -140,7 +140,7 @@ ${CLAUDE_SKILL_DIR}/scripts/check-adr.sh --plan-dir <計画のディレクトリ
 ### 7. 検査、コミット、push、PR の更新
 
 1. `{{静的解析}}` と `{{テスト}}` を通す
-2. 下書きを出し（`shipstack commit-skeleton decisions <計画のディレクトリ>`）、置き換える場所を埋める。「残さなかった決定」には、3 で「残さない」と判定した決定をすべて理由と一緒に書く（仕上げが PR に写し、利用者がマージの前に見る）。各項目の書き方は [references/commit-message.md](references/commit-message.md) にある
+2. 下書きを出し（`shipstack commit-skeleton decisions <計画のディレクトリ>`）、置き換える場所を埋める。「残さなかった決定」には、3 で「残さない」と判定した決定をすべて理由と一緒に書く（仕上げが記録 `.runs/finalize-record.md` に写す）。各項目の書き方は [references/commit-message.md](references/commit-message.md) にある
 3. コミットするファイルを `git add` し、次の 1 回の Bash で、書く・確かめる・コミットする。`commit-check` が `problems` を出したらコミットされないので、直してもう一度実行する
 
    ```bash
@@ -154,7 +154,7 @@ ${CLAUDE_SKILL_DIR}/scripts/check-adr.sh --plan-dir <計画のディレクトリ
 4. `git push` し、機能の PR の進捗にチェックを入れる: `shipstack pr-check-off <計画のディレクトリ> 決定と学びの記録 <短いハッシュ>`
 5. CI は待たない。仕上げ（`finalizing-feature-pr`）が最初に確かめ、落ちていれば直す。CI を待つコマンド（`shipstack ci`、`gh pr checks --watch`、Monitor）は使わない
 
-何も残さないとき（材料に決定が無く、すべて「残さない」と判定し、リポジトリの対策も、書く業務の知識も無い）は、コミットしない。`shipstack pr-check-off <計画のディレクトリ> 決定と学びの記録 なし` で、進捗の行にチェックを入れて「なし」と書く。残さなかった決定は、手順 8 の結果ファイルに `--not-kept "<決定>: <理由>"` で 1 つずつ書く（コミットが無いので、仕上げはここから PR に写す）。
+何も残さないとき（材料に決定が無く、すべて「残さない」と判定し、リポジトリの対策も、書く業務の知識も無い）は、コミットしない。`shipstack pr-check-off <計画のディレクトリ> 決定と学びの記録 なし` で、進捗の行にチェックを入れて「なし」と書く。残さなかった決定は、手順 8 の結果ファイルに `--not-kept "<決定>: <理由>"` で 1 つずつ書く（コミットが無いので、仕上げはここから記録に写す）。
 
 ### 8. 結果ファイルを書いて報告する
 

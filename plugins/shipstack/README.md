@@ -17,9 +17,14 @@
           implementing-plan-phase      フェーズごとに実装・検査・1 コミット・push、機能の PR を更新
           merging-main-into-feature    main が進んだら取り込む
           recording-plan-decisions     決定を ADR と docs/ に残す
-          finalizing-feature-pr        E2E と CI を確かめ、PR の本文を仕上げる
+          finalizing-feature-pr        E2E と CI を確かめ、検証ファイルを書き、PR の draft を外す
+        ↓ プレビュー環境で確かめることが残っていれば
+<プラグインの場所>/bin/shipstack check <計画のディレクトリ>
+                                                    新しい会話が、CLI と Chrome でプレビュー環境を検証する
         ↓
 人が PR を読んでマージする（マージが本番へのデプロイ）
+        ↓ 同じコマンドで、本番を検証する
+<プラグインの場所>/bin/shipstack check <計画のディレクトリ>
 ```
 
 要件定義と計画は、書いた本人ではない点検（`reviewing-requirements`・`reviewing-implementation-plan`。会話を引き継がないサブエージェント）を 1 回ずつ通します。
@@ -33,7 +38,8 @@
 | `implementing-plan-phase` | 指揮役が起動する | 1 フェーズを実装する |
 | `merging-main-into-feature` | 指揮役が起動する | main を機能ブランチに取り込む |
 | `recording-plan-decisions` | 指揮役が起動する | 決定と学びを記録する |
-| `finalizing-feature-pr` | 指揮役が起動する | 機能の PR を仕上げる |
+| `finalizing-feature-pr` | 指揮役が起動する | 検証ファイルを書き、機能の PR を仕上げる |
+| `verifying-release` | `shipstack check` が起動する | マージの前と後の検証をし、結果を記録する |
 
 スキルの外に、全スキルが使う共通のスクリプトがあります。`bin/shipstack`（指揮役とサブコマンド。スキルの会話では Bash の PATH に入る）と `scripts/guard.py`（決まりのフック）です。動きは [docs/cli.md](docs/cli.md) にあります。
 
@@ -43,6 +49,7 @@
 - GitHub のリポジトリと、ログイン済みの `gh`（機能の PR を作り、CI の結果を読む）
 - GitHub Actions の CI（ワーカーは push の後の CI を、次のフェーズと仕上げで確かめる）
 - `git`、`python3`（3.9 以上）、`jq`
+- ブラウザでの検証をするなら、[Claude in Chrome](https://code.claude.com/docs/en/chrome) の拡張（Claude Code と同じアカウントでログインしておく）
 - ワーカーにクラウドを読ませるなら、その CLI とログイン（ワーカーの途中で切れたら、指揮役が人に求めて待つ）
 
 本番へのデプロイは、機能の PR を main にマージしたときにだけ GitHub Actions が行う前提です。ワーカーはデプロイしません。
@@ -57,6 +64,14 @@ Claude Code の会話で次を打ちます。
 ```
 
 要件定義と計画を打つ設定のフォルダ（`CLAUDE_CONFIG_DIR`。既定は `~/.claude`）に入れます。ワーカー（`claude -p`）には、指揮役が `--plugin-dir` で自分と同じ版のプラグインを読ませるので、ワーカーだけを 2 つ目のアカウントで動かすときは、そのアカウントに入れなくても動きます。更新は `/plugin marketplace update linto-dev` で受け取ります。
+
+### 0.9.0 で変わったこと
+
+- 作業中の PR は draft にしました。タイトルに `WIP:` は付けません
+- PR の本文を短くしました。「なぜ」「変更点」「ADR」と、あれば「満たしていない完了の条件」だけを、1,500 字以内で書きます。完了の条件ごとの根拠、対象外、残さなかった決定は、計画のディレクトリの `.runs/finalize-record.md` に残ります
+- マージの前と後の確認を、PR の本文の手順から検証ファイル（`checks.json`）に移しました。`shipstack check` を打つと、新しい会話が CLI と Chrome で検証し、人にはログインなどだけを頼みます（[マージの前と後の検証](docs/cli.md#マージの前と後の検証shipstack-check)）
+- 計画の README の「プロンプトに入れる値」に `{{プレビューのラベル}}` を足しました。プレビュー環境を使うかは、仕上げが実際の差分で決めます
+- 前に書いた計画と、作りかけの `WIP:` の PR は、そのまま続けられます。仕上げ済みの PR には検証ファイルが無いので、`shipstack check` は使えません
 
 ### 0.8.0 で変わったこと
 
@@ -104,7 +119,8 @@ claude plugin install shipstack@linto-dev
    <プラグインの場所>/bin/shipstack run <計画のディレクトリ>
    ```
 
-4. 仕上げが済んだら、PR の本文の「マージの前に行う確認」をしてから、マージコミットでマージする
+4. 仕上げが済むと、マージの前の検証の項目が出る。残っていれば `<プラグインの場所>/bin/shipstack check <計画のディレクトリ>` を打って検証し、PR をマージコミットでマージする
+5. 本番へのデプロイが終わったら、同じコマンドをもう一度打つ（マージの後の検証になる）
 
 計画のディレクトリの `.runs/` に、ワーカーの記録と、手順ごとの時間・トークン（`shipstack usage <計画のディレクトリ>`）が残ります。
 
@@ -126,6 +142,7 @@ Claude Code の既定のモデル（多くのプランで Claude Opus 5.6、Ente
 - 指揮役は、ワーカーが auto mode で始まったこと、shipstack を読み込んだこと、`--settings` のフックが動くこと（`--bare` などでは動かない）を、モデルを呼ぶ前に確かめ、合わなければ止めます。利用者とリポジトリの設定の `ultracode` と `disableAllHooks` は、ワーカーには効かせません（[起動の確かめ](docs/cli.md#起動の確かめ)）
 - ワーカーが安全分類器に当たったら、Claude Code が決めた別のモデルに切り替えて続け、切り替わったことを示して記録します。切り替え先が無く断られたら、同じ会話の再開を繰り返さずに止まります（[安全分類器に当たったとき](docs/cli.md#安全分類器に当たったとき)）
 - ワーカーはクラウドを読むだけです。auto mode の分類器に、クラウドのリソースを作る・変える・消す・デプロイしないという決まり（`--settings` の `autoMode` の `hard_deny`）を渡します。CLI を直接打つものも、package.json のスクリプトや API を通すものも同じです（[クラウドの CLI とログイン](docs/cli.md#クラウドの-cli-とログイン)）
+- 検証の会話は、コードも PR も変えず、マージもしません。本番に書き込む項目は、1 件ごとに人に確かめます
 - ワーカーはブラウザでログインできないので、CLI がログインを求めたら、指揮役が通知して人のログインを待ちます
 - 計画書と要件定義書はリポジトリの外に置く使い捨ての文書です。コミットメッセージとコードには、計画書が無いと読めない番号や名前を書きません（`commit-check` が止める）
 - 残すべき決定は、全フェーズの後に ADR と `docs/domain/`・`docs/security.md` に書きます

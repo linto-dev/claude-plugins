@@ -74,6 +74,7 @@ README = """# demo
 | `{{{{ADR のディレクトリ}}}}` | `docs/adr/` |
 | `{{{{許可するコマンド}}}}` | なし |
 | `{{{{E2E}}}}` | なし（E2E が無い） |
+| `{{{{プレビューのラベル}}}}` | `preview` |
 | `{{{{クラウドの CLI}}}}` | なし（クラウドを読まない） |
 
 ## 機能の PR の本文
@@ -81,8 +82,6 @@ README = """# demo
 最初のフェーズが機能の PR を作るとき、次のブロックの中身をそのまま本文にする。
 
 ````md
-> 作業中。仕上げるまでまだマージしない。main へのマージは本番へのデプロイ。
-
 ## なぜ
 
 利用者の言語であいさつするため。
@@ -352,7 +351,7 @@ class GuardHookTest(unittest.TestCase):
         Claude Code の既定では、失敗したフックはコマンドを通す。"""
         skills = SKILLS
         roles = {"implementing-plan-phase": "implement", "merging-main-into-feature": "merge-main",
-                 "recording-plan-decisions": "decisions", "finalizing-feature-pr": "finalize"}
+                 "recording-plan-decisions": "decisions", "finalizing-feature-pr": "finalize", "verifying-release": "verify"}
         for skill, role in roles.items():
             frontmatter = (skills / skill / "SKILL.md").read_text(encoding="utf-8").split("---\n")[1]
             self.assertIn(f"""command: '"${{CLAUDE_PLUGIN_ROOT}}/scripts/guard.sh" {role}'""",
@@ -401,7 +400,7 @@ class GuardTest(Fixture):
             "gh pr view feature/demo --json body -q .body",
             "gh pr checks feature/demo",
             "gh pr edit 1 --body-file /tmp/body.md",
-            'gh pr create --base main --head feature/demo --title "WIP: feat: x" --body-file b.md',
+            'gh pr create --draft --base main --head feature/demo --title "feat: x" --body-file b.md',
             "gh api repos/o/r/pulls/1",
             "gh api graphql -f query='query { viewer { login } }'",
             "echo 'git push --force' > notes.txt",
@@ -497,16 +496,46 @@ class GuardTest(Fixture):
         self.assertAllowed("implement", "git commit --amend --no-edit")
 
     def test_pr_create_only_for_the_phase_worker(self):
-        command = 'gh pr create --base main --head feature/demo --title "WIP: feat: x" --body-file b.md'
+        command = 'gh pr create --draft --base main --head feature/demo --title "feat: x" --body-file b.md'
+        self.assertDenied("implement", command.replace("--draft ", ""))
         for role in ("decisions", "finalize", "merge-main"):
             self.assertDenied(role, command)
         self.assertDenied("implement", 'gh pr create --title "feat: x" --body-file b.md')
 
-    def test_only_finalize_removes_wip(self):
-        self.assertAllowed("finalize", 'gh pr edit 1 --title "feat: x"')
-        self.assertAllowed("implement", 'gh pr edit 1 --title "WIP: feat: x"')
-        for role in ("implement", "decisions", "merge-main"):
-            self.assertDenied(role, 'gh pr edit 1 --title "feat: x"')
+    def test_only_finalize_changes_the_title_and_the_draft(self):
+        for command in ('gh pr edit 1 --title "feat: x"', "gh pr ready 1"):
+            self.assertAllowed("finalize", command)
+            for role in ("implement", "decisions", "merge-main", "verify"):
+                self.assertDenied(role, command)
+
+    def test_verify_does_not_change_code_or_the_pr(self):
+        for command in ("git commit -m x", "git push", "gh pr merge 1", "gh pr comment 1 --body x", "gh pr edit 1 --body x",
+                        "gh pr create --draft --title x --body y"):
+            self.assertDenied("verify", command)
+        for command in ("git fetch origin", "gh pr edit 1 --add-label preview", "gh pr checks 1", "wrangler tail"):
+            self.assertAllowed("verify", command)
+
+    def test_verify_asks_before_writing_to_production(self):
+        """本番に書き込む項目のコマンドは、auto mode でも人に許可を聞く。プレビューと読むだけの項目は聞かない。"""
+        def item(name, env, writes):
+            return {"id": name, "title": name, "env": env, "writes": writes, "run": f"cloud  exec\n{name}", "expect": "0"}
+        (self.plan / "checks.json").write_text(json.dumps({
+            "before_merge_reason": "x", "before_merge": [item("seed", "preview", True)],
+            "after_merge": [item("read", "production", False), item("book", "production", True)]}), encoding="utf-8")
+
+        def output(role, command):
+            payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(self.repo)})
+            proc = subprocess.run([sys.executable, "-I", str(GUARD), role], input=payload, capture_output=True, text=True, env=ENV)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            return proc.stdout
+        self.assertEqual(output("verify", "cloud exec book"), "")  # 検証を始める前（印が無い）
+        (self.repo / ".git" / "shipstack-check-plan").write_text(f"{self.plan}\n", encoding="utf-8")
+        asked = json.loads(output("verify", "cd . && cloud exec book"))["hookSpecificOutput"]
+        self.assertEqual(asked["permissionDecision"], "ask")
+        self.assertIn("book", asked["permissionDecisionReason"])
+        for name in ("seed", "read"):
+            self.assertEqual(output("verify", f"cloud exec {name}"), "")
+        self.assertEqual(output("implement", "cloud exec book"), "")
 
     def test_merge_rules_by_role(self):
         self.assertAllowed("merge-main", "git merge --no-ff --no-commit origin/main")
@@ -730,20 +759,25 @@ class PlanPhasesTest(Fixture):
         with self.assertRaises(module.Failure):
             module.check_off(body, "demo-p9", "x")
 
-    def test_pr_create_unfences_the_body_and_adds_attribution(self):
+    def test_pr_create_makes_a_short_draft_pr(self):
         self.feature_with_p1()
         code, out = self.shipstack("pr-create", str(self.plan))
         self.assertEqual(code, 0, out)
         pr = self.gh()["prs"][0]
-        self.assertEqual(pr["title"], "WIP: feat(greet): あいさつの言語を選べるようにする")
-        self.assertTrue(pr["body"].startswith("> 作業中。"), pr["body"][:40])
-        self.assertNotIn("````", pr["body"])
+        self.assertEqual((pr["title"], pr["isDraft"]), ("feat(greet): あいさつの言語を選べるようにする", True))
+        # なぜと進捗だけを書く。残りの節は仕上げが README から読む
+        self.assertEqual([line for line in pr["body"].splitlines() if line.startswith("#")], ["## なぜ", "## 進捗"])
+        self.assertIn("- [ ] フェーズ 1 demo-p1 名前", pr["body"])
         self.assertNotIn("次のブロックの中身", pr["body"])  # 囲みの前の説明の文は入れない
-        self.assertIn("# この行は見出しではない", pr["body"])  # 囲みの中のコードブロックは残す
-        self.assertIn("## マージの方法", pr["body"])  # 中の bash の # で節が切れない
         self.assertTrue(pr["body"].rstrip().endswith("Generated with [Claude Code](https://claude.com/claude-code)"))
         code, out = self.shipstack("pr-create", str(self.plan))
         self.assertEqual((code, out["created"]), (0, False))
+
+    def test_pr_create_without_draft_support(self):
+        self.feature_with_p1()
+        code, out = self.shipstack("pr-create", str(self.plan), env={"FAKE_GH_NO_DRAFT": "1"})
+        self.assertEqual((code, out["draft"], self.gh()["prs"][0]["isDraft"]), (0, False, False), out)
+        self.assertFalse(load_shipstack().is_finalized(self.gh()["prs"][0]))  # 仕上げ前と見分けられる
 
     def test_result_and_stops(self):
         code, out = self.shipstack("result", str(self.plan), "--name", "demo-p2", "--skill", "implementing-plan-phase",
@@ -886,6 +920,178 @@ class NextTest(Fixture):
         self.assertEqual(self.next()["action"], "complete")
 
 
+class CheckTest(Fixture):
+    """検証ファイル（checks.json）と、PR の本文・仕上げの記録。"""
+
+    def setUp(self):
+        super().setUp()
+        self.feature_with_p1()
+        self.shipstack("pr-create", str(self.plan))
+        self.checks = {
+            "before_merge_reason": "画面が変わる",
+            "before_merge": [
+                {"id": "seed", "title": "試験データを入れる", "env": "preview", "writes": True, "run": "true", "expect": "終了コード 0"},
+                {"id": "screen", "title": "画面を見る", "env": "preview", "writes": False, "steps": ["{{preview_url}} を開く"],
+                 "human": "管理者でログインする", "expect": "Hello と出る"}],
+            "after_merge": [
+                {"id": "prod", "title": "本番で動く", "env": "production", "writes": False, "run": "node app.ts",
+                 "expect": "終了コード 0", "source": "本番で `node app.ts` を動かす"},
+                {"id": "week", "title": "1 週間分の遅れ", "env": "production", "writes": False, "run": "true",
+                 "expect": "0 行", "wait": "7d"}]}
+        self.write()
+
+    def write(self):
+        (self.plan / "checks.json").write_text(json.dumps(self.checks, ensure_ascii=False), encoding="utf-8")
+
+    def set_pr(self, **values):
+        state = self.gh()
+        state["prs"][0].update(values)
+        self.gh_state.write_text(json.dumps(state, ensure_ascii=False))
+
+    def list(self, *args):
+        code, out = self.shipstack("check-list", str(self.plan), *args)
+        self.assertEqual(code, 0, out)
+        return out
+
+    def record(self, name, status, evidence="見た"):
+        return self.shipstack("check-record", str(self.plan), name, status, "--evidence", evidence)
+
+    def test_file_problems(self):
+        before, after = self.checks["before_merge"], self.checks["after_merge"]
+        cases = [
+            (lambda: before[0].pop("run"), "どれかを書きます"),
+            (lambda: before[1].update(run="true"), "どちらか 1 つ"),
+            (lambda: before[0].pop("writes"), "「writes」に"),
+            (lambda: before[0].update(env="local"), "「env」は preview か production"),
+            (lambda: after[0].update(env="preview"), "「env」は production"),
+            (lambda: before[0].update(wait="1d"), "「wait」"),
+            (lambda: before[1].update(id="seed"), "重なっています"),
+            (lambda: before[0].update(run="cloud exec <プレビューの名前>"), "置き換える場所"),
+            (lambda: before[1].update(expect="適切に出る"), "一意に決まらない"),
+            (lambda: before[0].update(kind="x"), "知らない欄"),
+            (lambda: self.checks.update(before_merge_reason=""), "before_merge_reason"),
+            (lambda: after[0].pop("source"), "「マージの後に行うこと」が、after_merge のどの項目"),
+        ]
+        original = json.dumps(self.checks)
+        for broken, expected in cases:
+            with self.subTest(expected=expected):
+                self.checks = json.loads(original)
+                before, after = self.checks["before_merge"], self.checks["after_merge"]
+                broken()
+                self.write()
+                code, out = self.shipstack("check-file", str(self.plan))
+                self.assertEqual(code, 1, out)
+                self.assertTrue(any(expected in p for p in out["problems"]), out["problems"])
+
+    def test_no_preview_environment_means_no_preview_checks(self):
+        readme = self.plan / "README.md"
+        readme.write_text(readme.read_text().replace("| `{{プレビューのラベル}}` | `preview` |", "| `{{プレビューのラベル}}` | なし |"))
+        code, out = self.shipstack("check-file", str(self.plan))
+        self.assertEqual(code, 1)
+        self.assertIn("プレビュー環境の無いリポジトリ", out["problems"][0])
+        self.checks["before_merge"] = []
+        self.write()
+        self.assertEqual(self.shipstack("check-file", str(self.plan))[0], 0)
+        out = self.list()
+        self.assertEqual((out["checks"], out["remaining"], out["reason"]), ([], [], "画面が変わる"))
+
+    def test_results_leave_only_what_is_not_passed(self):
+        self.assertEqual(self.list()["remaining"], ["seed", "screen"])
+        self.assertEqual((self.repo / ".git" / "shipstack-check-plan").read_text().strip(), str(self.plan))
+        self.assertEqual(self.record("seed", "pass")[1]["remaining"], ["screen"])
+        self.assertEqual(self.record("screen", "fail", "出ない")[1]["remaining"], ["screen"])
+        self.assertEqual(self.record("screen", "pass")[1]["remaining"], [])
+        self.assertEqual(self.list("--all")["remaining"], ["seed", "screen"])
+        # 後から push すると、合格は前のコミットに対するものだと分かる
+        self.set_pr(headRefOid="b" * 40)
+        self.assertTrue(all(c["older_commit"] for c in self.list()["checks"]))
+        # 項目の中身を変えると、前の結果は使わない
+        self.checks["before_merge"][0]["expect"] = "1 行"
+        self.write()
+        self.assertEqual(self.list()["remaining"], ["seed"])
+        self.assertEqual(self.record("nothing", "pass")[0], 1)
+        self.assertEqual(self.record("seed", "pass", " ")[0], 1)
+
+    def test_stage_follows_the_pr_and_waits(self):
+        code, out = self.shipstack("check-list", str(self.plan), "after-merge")
+        self.assertEqual(code, 1, out)  # まだマージされていない
+        now = load_shipstack().dt.datetime.now(load_shipstack().dt.timezone.utc)
+        self.set_pr(state="MERGED", mergedAt=now.strftime("%Y-%m-%dT%H:%M:%SZ"), mergeCommit={"oid": "c" * 40})
+        out = self.list()
+        self.assertEqual((out["stage"], out["remaining"], out["commit"]), ("after-merge", ["prod"], "c" * 40))
+        self.assertEqual(out["checks"][1]["status"], "waiting")
+        self.assertEqual(self.record("week", "pass")[0], 1)
+        self.set_pr(mergedAt="2026-01-01T00:00:00Z")
+        self.assertEqual(self.list()["remaining"], ["prod", "week"])
+
+    def test_check_needs_a_finished_pr_and_a_terminal(self):
+        code, out = self.shipstack("check", str(self.plan))
+        self.assertEqual(code, 1)
+        self.assertIn("まだ仕上がっていません", self.last_stderr)
+        self.set_pr(body="## なぜ\n\nx\n\n## 変更点\n\n- y", isDraft=False)
+        code, out = self.shipstack("check", str(self.plan))
+        self.assertEqual(code, 1)
+        self.assertIn("端末で動かします", self.last_stderr)
+        self.assertEqual(self.shipstack("check", str(self.plan), "--dry-run")[0], 0)
+        for name in ("seed", "screen"):
+            self.record(name, "pass")
+        code, out = self.shipstack("check", str(self.plan))
+        self.assertEqual(code, 0)
+        self.assertIn("マージできます", out)
+
+    def test_session_command(self):
+        module = load_shipstack()
+        plan = module.Plan(str(self.plan))
+        args = type("Args", (), {"all": False})
+        state = {"stage": "before-merge", "checks": self.checks["before_merge"], "remaining": ["seed", "screen"]}
+        cmd = module.check_command_line(plan, state, args)
+        self.assertEqual(cmd[1], f"{module.skill_command('verifying-release')} {self.plan} before-merge")
+        self.assertIn("--chrome", cmd)
+        self.assertNotIn("--add-dir", cmd)  # 始めるときに、フォルダを信頼するかを人に聞かせない
+        self.assertNotIn("-p", cmd)  # 人に聞けるように、対話の会話で動かす
+        settings = json.loads(cmd[cmd.index("--settings") + 1])
+        self.assertTrue(settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"].endswith("guard.sh verify"))
+        self.assertNotIn("--chrome", module.check_command_line(plan, {**state, "remaining": ["seed"]}, args))
+
+    def finalize(self, body, record):
+        paths = [Path(self.tmp.name) / name for name in ("body.md", "record.md")]
+        for path, text in zip(paths, (body, record)):
+            path.write_text(text, encoding="utf-8")
+        return self.shipstack("pr-finalize", str(self.plan), *map(str, paths))
+
+    def test_pr_finalize_keeps_the_body_short(self):
+        body = "## なぜ\n\n言語を選ぶため。\n\n## 変更点\n\n- 言語を選べる\n"
+        condition = "`node app.ts --lang en` が Hello を出す"
+        def record(line):
+            return (f"## 完了の条件\n\n{line}\n\n## 変えてはいけないこと\n\n- なし\n\n## 対象外\n\n- なし\n\n"
+                    "## 確認したこと\n\n- 試験\n\n## 決定と学びの記録\n\n- なし\n")
+        done = record(f"- [x] {condition} — 流した")
+        unmet = record(f"- [ ] {condition} — 環境が無い")
+        section = f"\n## 満たしていない完了の条件\n\n- {condition}（環境が無い）\n"
+        for text, notes, expected in [
+            (body + "\n## 対象外\n\n- x\n", done, "決まりに無い節"),
+            (body + "- あ" * 1500, done, "1500 字以内"),
+            (body + "- [x] y\n", done, "チェックボックスは使いません"),
+            (body + "\n## 進捗\n\n- x\n", done, "「進捗」の節が残っています"),
+            (body, unmet, "節「満たしていない完了の条件」にありません"),
+            (body + section, done, "すべて満たしているか"),
+            (body, record(f"- [x] {condition}"), "根拠か理由"),
+            (body, record(f"- [ ] {condition} — 検証: nothing"), "検証の id が、検証ファイルにありません"),
+            (body, record("- [x] 別の文 — 流した"), "README から写した文は変えない"),
+        ]:
+            with self.subTest(expected=expected):
+                code, out = self.finalize(text, notes)
+                self.assertEqual(code, 1, out)
+                self.assertTrue(any(expected in p for p in out["problems"]), out["problems"])
+        self.assertTrue(self.gh()["prs"][0]["isDraft"])
+        for text, notes in ((body + section, unmet), (body, record(f"- [ ] {condition} — 検証: screen")), (body, done)):
+            code, out = self.finalize(text, notes)
+            self.assertEqual(code, 0, out)
+        pr = self.gh()["prs"][0]
+        self.assertFalse(pr["isDraft"])
+        self.assertTrue(pr["body"].startswith(body.strip()))
+
+
 class RunTest(Fixture):
     def run_plan(self, *args: str, env: dict | None = None) -> subprocess.CompletedProcess:
         return subprocess.run([sys.executable, "-I", str(SHIPSTACK), "run", str(self.plan), *args], cwd=self.repo,
@@ -910,14 +1116,15 @@ class RunTest(Fixture):
         self.assertTrue(all(h["ok"] for h in self.history()))
         pr = self.gh()["prs"][0]
         self.assertEqual(pr["title"], "feat(greet): あいさつの言語を選べるようにする")
-        self.assertNotIn("まだマージしない", pr["body"])
-        self.assertIn("- [x] `node app.ts --lang en` が Hello を出す — 試験で確かめた", pr["body"])
-        self.assertIn("1. demo-p1 の画面を確かめる", pr["body"])
-        self.assertIn("- 既定の言語は日本語のまま", pr["body"])
-        self.assertIn("- 既存の `greet` の呼び出し方", pr["body"])
-        self.assertIn("次にあなたがすること", proc.stdout)
-        self.assertIn("- 本番で `node app.ts` を動かす", pr["body"].replace("1. ", "- "))
-        self.assertIn("マージの前: プレビューで確かめる", proc.stdout)
+        self.assertFalse(pr["isDraft"])
+        # PR は短く、根拠と対象外は計画のディレクトリの記録に、確認の手順は検証ファイルに残る
+        self.assertEqual([line for line in pr["body"].splitlines() if line.startswith("#")], ["## なぜ", "## 変更点"])
+        record = (self.plan / ".runs" / "finalize-record.md").read_text(encoding="utf-8")
+        self.assertIn("- [x] `node app.ts --lang en` が Hello を出す — 試験で確かめた", record)
+        self.assertIn("- 既定の言語は日本語のまま", record)
+        self.assertIn("- 既存の `greet` の呼び出し方", record)
+        self.assertIn("· greet-preview: プレビューであいさつを見る", proc.stdout)
+        self.assertIn(f"残りの 1 件を検証する: {SHIPSTACK} check {self.plan}", proc.stdout)
         # フェーズの後は CI を待たない。フェーズは push の前に前の push の CI を確かめ、仕上げの後だけ指揮役が待つ
         self.assertIn("✓ demo-p1（0 分、前の push の CI none）", proc.stdout)
         self.assertIn("✓ demo-p2（0 分、前の push の CI pass）", proc.stdout)
@@ -1612,7 +1819,6 @@ class CheckPlanTest(Fixture):
              "phase-02.md「完了の条件」: チェックボックス"),
             (lambda: self.edit("README.md", "- [ ] 決定と学びの記録\n", ""), "「決定と学びの記録」を含むチェックボックスの行が 0 行"),
             (lambda: self.edit("README.md", "- 右から左に書く言語", "- [ ] 右から左に書く言語"), "チェックボックスは「進捗」だけ"),
-            (lambda: self.edit("README.md", "まだマージしない", "マージ待ち"), "先頭の注意に「まだマージしない」がありません"),
             (lambda: self.edit("README.md", "`feat(greet): あいさつ", "`あいさつ"), "Conventional Commits"),
             (lambda: self.edit("README.md", "| medium |", "| 普通 |"), "demo-p1 の「エフォート」は low・medium・high・xhigh・max"),
             (lambda: self.edit("README.md", "| `high` |", "| |"), "demo-p2 の「エフォート」は"),
@@ -1636,7 +1842,7 @@ class CheckPlanTest(Fixture):
         self.edit("README.md", "| `{{許可するコマンド}}` | なし |", "| `{{許可するコマンド}}` | `gh pr edit <番号> --add-label preview` |")
         self.edit("phase-01.md", "- `app1.ts`", "- `app1.ts`（{{目的}}のため、適切に分ける）")
         self.edit("phase-02.md", "- [ ] `node --test` が緑", "- [ ] プレビュー環境で出力が出る")
-        self.edit("README.md", "| `{{E2E}}` | なし（E2E が無い） |\n", "")
+        self.edit("README.md", "| `{{E2E}}` | なし（E2E が無い） |\n| `{{プレビューのラベル}}` | `preview` |\n", "")
         self.edit("README.md", "| medium |", "| xhigh |")
         self.edit("README.md", "- 本番で `node app.ts` を動かす", "- 本番で `node app.ts` を動かす\n- E2E を流して記録をコミットする（マージの前に人が行う）")
         code, out = self.check()
@@ -1646,6 +1852,7 @@ class CheckPlanTest(Fixture):
                          "Claude がコマンドやブラウザでできる作業", "「許可するコマンドのルール」がありません",
                          "phase-01.md:24: 実装が一意にならない言葉「適切に」", "phase-01.md:24: 値の表に無い欄 {{目的}}",
                          "phase-02.md:7: push の後にしか確かめられない条件", "「E2E」の欄がありません",
+                         "「プレビューのラベル」の欄がありません",
                          "「マージの後に行うこと」に、マージの前の作業が入っています",
                          "demo-p1 の「エフォート」が xhigh です"):
             self.assertIn(expected, warnings)
@@ -1794,11 +2001,14 @@ class PrBodyTest(Fixture):
         self.feature_with_p1()
         self.shipstack("result", str(self.plan), "--name", "demo-decisions", "--skill", "recording-plan-decisions",
                          "--status", "done", "--summary", "なし", "--not-kept", "既定を日本語にした: コードから読み取れる")
-        code, body = self.shipstack("pr-body", str(self.plan))
+        code, body = self.shipstack("finalize-record", str(self.plan))
         self.assertEqual(code, 0, body)
         self.assertIn("- 既定を日本語にした: コードから読み取れる", body)
         self.assertIn("- [ ] `node app.ts --lang en` が Hello を出す", body)
+        code, body = self.shipstack("pr-body", str(self.plan))
+        self.assertEqual(code, 0, body)
         self.assertIn("利用者の言語であいさつするため。", body)
+        self.assertNotIn("既定を日本語にした", body)  # 残さなかった決定は PR に載せない
 
 
 class PrerequisitesTest(Fixture):

@@ -40,8 +40,12 @@ elif args[:2] == ["pr", "view"]:
         sys.exit(1)
     print(json.dumps(fields(pr, opt("--json")), ensure_ascii=False))
 elif args[:2] == ["pr", "create"]:
+    if "--draft" in args and os.environ.get("FAKE_GH_NO_DRAFT"):
+        print("pull request create failed: GraphQL: Draft pull requests are not supported in this repository. (createPullRequest)", file=sys.stderr)
+        sys.exit(1)
     number = len(state["prs"]) + 1
     pr = {"number": number, "url": f"https://example.invalid/pull/{number}", "title": opt("--title"), "state": "OPEN",
+          "isDraft": "--draft" in args, "headRefOid": "a" * 40,
           "head": opt("--head"), "body": Path(opt("--body-file")).read_text()}
     state["prs"].append(pr)
     save()
@@ -52,6 +56,9 @@ elif args[:2] == ["pr", "edit"]:
         pr["body"] = Path(opt("--body-file")).read_text()
     if "--title" in args:
         pr["title"] = opt("--title")
+    save()
+elif args[:2] == ["pr", "ready"]:
+    find(args[2])["isDraft"] = False
     save()
 elif args[:2] == ["pr", "checks"]:
     if not find(args[2]):

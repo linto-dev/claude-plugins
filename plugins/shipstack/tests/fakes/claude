@@ -216,15 +216,28 @@ elif skill == "finalizing-feature-pr":
     plan = target
     name = pp("values", plan)["plan_name"] + "-finalize"
     body = sh(sys.executable, "-I", str(SHIPSTACK), "pr-body", plan)
-    body = re.sub(r"^- \[ \] (.*)$", r"- [x] \1 — 試験で確かめた", body, flags=re.M)
-    body = re.sub(r"^<[^>\n]*>$\n?", "", body, flags=re.M).replace("<実行したコマンドと結果、観察できる結果>", "試験")
+    body = re.sub(r"^<満たしていない.*>$\n?", "", body, flags=re.M)
+    body = re.sub(r"^- <使う人から.*>$", "- 言語を選べる", body, flags=re.M)
+    record = sh(sys.executable, "-I", str(SHIPSTACK), "finalize-record", plan)
+    record = re.sub(r"^- \[ \] (.*)$", r"- [x] \1 — 試験で確かめた", record, flags=re.M)
+    record = re.sub(r"^<各項目.*>$\n?", "", record, flags=re.M).replace("<実行したコマンドと結果、観察できる結果>", "試験")
+    materials = pp("check-materials", plan)
+    Path(materials["file"]).write_text(json.dumps({
+        "before_merge_reason": "画面が変わり、試験では見え方を確かめられない",
+        "before_merge": [{"id": "greet-preview", "title": "プレビューであいさつを見る", "env": "preview", "writes": False,
+                          "steps": ["{{preview_url}} を開く"], "expect": "Hello と出る"}],
+        "after_merge": [{"id": f"after-{i}", "title": text, "env": "production", "writes": False, "run": "node app.ts",
+                         "expect": "終了コード 0", "source": text} for i, text in enumerate(materials["after_merge"], 1)]},
+        ensure_ascii=False))
     path = Path(sh("git", "rev-parse", "--git-path", "pr.md").strip())
     path.write_text(body)
-    out = pp("pr-finalize", plan, str(path))
+    record_path = Path(sh("git", "rev-parse", "--git-path", "record.md").strip())
+    record_path.write_text(record)
+    out = pp("pr-finalize", plan, str(path), str(record_path))
     if not out.get("ok"):
         say(json.dumps(out, ensure_ascii=False))
         sys.exit(1)
-    result(plan, name, manual=["マージの前: プレビューで確かめる", "マージの後: 本番で確かめる"])
+    result(plan, name)
 # 本物と同じく、再開した会話の total_cost_usd は会話の合計（この偽物では、1 回の起動ごとに 1 ドル）
 spent = int(Path(f"{LOG}.{name}.calls").read_text()) if LOG and Path(f"{LOG}.{name}.calls").exists() else 0
 print(json.dumps({"type": "result", "is_error": False, "result": "done", "total_cost_usd": spent}), flush=True)
