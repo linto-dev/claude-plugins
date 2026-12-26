@@ -23,7 +23,7 @@ ADR にするかどうかは、ここで初めて決める。書く条件の「�
 
 要件定義書はリポジトリの外にあって、リポジトリからは読めないので、業務の知識（用語、品質特性、セキュリティの段階）は、ここでリポジトリの `docs/domain/` と `docs/security.md` に写す（中身の決まりは [references/adr-rules.md](references/adr-rules.md) の 6 章）。用語集の「コードの名前」は、コードができた今だから書ける。 判定は下の規則で決め、人には聞かない。ADR は機能の PR で提案になり、利用者がマージで採用する（[references/adr-rules.md](references/adr-rules.md) の 3 章）。残したくないものは、利用者がマージの前に PR で外させる。
 
-判断の要らない操作は `shipstack` コマンド（プラグインの `bin/`。Bash の PATH にある）と、このスキルの `scripts/` で行う。スクリプトはリポジトリのルートで実行する。
+判断の要らない操作は `shipstack` コマンド（`"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack"`。いつもこのパスで打ち、裸の `shipstack` では打たない）と、このスキルの `scripts/` で行う。スクリプトはリポジトリのルートで実行する。
 
 利用者への報告と結果ファイルは日本語で書く。
 
@@ -37,12 +37,12 @@ ADR にするかどうかは、ここで初めて決める。書く条件の「�
 - 仕様や参照先は、必要に応じて Web Search や context7 で最新の情報を確かめる
 - クラウド（Cloudflare・Google Cloud など）は読むだけにする。`shipstack values` の出力に「クラウドの CLI」があれば、そこに書かれた CLI とアカウントで、ログ・設定・データ（データベースには読むだけの問い合わせ）を読んでよい。作る・変える・消す・デプロイする操作は、auto mode の分類器が止める。要るなら、人が行う作業として結果ファイルの `--manual-step` に書く
 - クラウドの CLI がログインを求めたら、ログインのコマンドは打たない（ブラウザでの承認が要る）。手元の変更はそのままにして、結果ファイルを `--status login --stopped-reason "<CLI と、エラーの 1 行と、CLI が示したログインのコマンド>"`（`--summary` には、どこまで進んだか）で書いて終える。指揮役（`shipstack run`）が人にログインを求め、済んだらこの会話の続きから再開する
-- 作業や環境の問題に当たったら、止まらずに `shipstack report <計画のディレクトリ> "<起きたことと、どう回り道したか>"` で 1 件ずつ書いて続ける。たとえば、計画書のコマンドが書いたとおりに動かない、shipstack やスキルのスクリプトが落ちるか黙って失敗する、資格情報や権限が効かない、計画書と今のコードが食い違う。直せたものや回り道できたものも書く（指揮役が利用者に示し、決定と学びの記録がフローと計画の雛形を直す材料にする）。止まるかどうかの決まりは変わらない
+- 作業や環境の問題に当たったら、止まらずに `"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" report <計画のディレクトリ> "<起きたことと、どう回り道したか>"` で 1 件ずつ書いて続ける。たとえば、計画書のコマンドが書いたとおりに動かない、shipstack やスキルのスクリプトが落ちるか黙って失敗する、資格情報や権限が効かない、計画書と今のコードが食い違う。直せたものや回り道できたものも書く（指揮役が利用者に示し、決定と学びの記録がフローと計画の雛形を直す材料にする）。止まるかどうかの決まりは変わらない
 
 ## 値を読む
 
 ```bash
-shipstack values <計画のディレクトリ> --require 計画名 機能ブランチ "ADR のディレクトリ" 静的解析 テスト "PR の決まり"
+"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" values <計画のディレクトリ> --require 計画名 機能ブランチ "ADR のディレクトリ" 静的解析 テスト "PR の決まり"
 ```
 
 `values` の値を、以下の `{{…}}` に使う。表に無い欄があると失敗するので、推測で埋めずに止まる。この手順の名前は `{{計画名}}-decisions`（結果ファイルの名前と、コミットメッセージの「手順:」の行に使う）。
@@ -65,7 +65,7 @@ shipstack values <計画のディレクトリ> --require 計画名 機能ブラ�
 次を実行する。機能ブランチで、origin と同じで、未コミットの変更が無く、フェーズ表の作業名がすべてコミットの「フェーズ:」の行にあること（全フェーズが済んでいる）を確かめる。`ok` が false なら止まる。
 
 ```bash
-shipstack preflight <計画のディレクトリ> --require-phases-done
+"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" preflight <計画のディレクトリ> --require-phases-done
 ```
 
 ### 2. 材料を集める
@@ -74,7 +74,7 @@ shipstack preflight <計画のディレクトリ> --require-phases-done
 
 ```bash
 ${CLAUDE_SKILL_DIR}/scripts/gather-decisions.sh <計画のディレクトリ>
-shipstack stops <計画のディレクトリ>
+"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" stops <計画のディレクトリ>
 ```
 
 あわせて、既存の ADR の表題と、`docs/domain/` と `docs/security.md` があれば読む（`grep -h "^# ADR-" {{ADR のディレクトリ}}*.md`）。
@@ -140,7 +140,7 @@ ${CLAUDE_SKILL_DIR}/scripts/check-adr.sh --plan-dir <計画のディレクトリ
 ### 7. 検査、コミット、push、PR の更新
 
 1. `{{静的解析}}` と `{{テスト}}` を通す
-2. 下書きを出し（`shipstack commit-skeleton decisions <計画のディレクトリ>`）、置き換える場所を埋める。「残さなかった決定」には、3 で「残さない」と判定した決定をすべて理由と一緒に書く（仕上げが記録 `.runs/finalize-record.md` に写す）。各項目の書き方は [references/commit-message.md](references/commit-message.md) にある
+2. 下書きを出し（`"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" commit-skeleton decisions <計画のディレクトリ>`）、置き換える場所を埋める。「残さなかった決定」には、3 で「残さない」と判定した決定をすべて理由と一緒に書く（仕上げが記録 `.runs/finalize-record.md` に写す）。各項目の書き方は [references/commit-message.md](references/commit-message.md) にある
 3. コミットするファイルを `git add` し、次の 1 回の Bash で、書く・確かめる・コミットする。`commit-check` が `problems` を出したらコミットされないので、直してもう一度実行する
 
    ```bash
@@ -148,20 +148,20 @@ ${CLAUDE_SKILL_DIR}/scripts/check-adr.sh --plan-dir <計画のディレクトリ
    cat > "$msg" <<'EOF'
    <埋めたコミットメッセージの全文>
    EOF
-   shipstack commit-check decisions "$msg" --plan <計画のディレクトリ> && git commit -F "$msg"
+   "${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" commit-check decisions "$msg" --plan <計画のディレクトリ> && git commit -F "$msg"
    ```
 
-4. `git push` し、機能の PR の進捗にチェックを入れる: `shipstack pr-check-off <計画のディレクトリ> 決定と学びの記録 <短いハッシュ>`
+4. `git push` し、機能の PR の進捗にチェックを入れる: `"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" pr-check-off <計画のディレクトリ> 決定と学びの記録 <短いハッシュ>`
 5. CI は待たない。仕上げ（`finalizing-feature-pr`）が最初に確かめ、落ちていれば直す。CI を待つコマンド（`shipstack ci`、`gh pr checks --watch`、Monitor）は使わない
 
-何も残さないとき（材料に決定が無く、すべて「残さない」と判定し、リポジトリの対策も、書く業務の知識も無い）は、コミットしない。`shipstack pr-check-off <計画のディレクトリ> 決定と学びの記録 なし` で、進捗の行にチェックを入れて「なし」と書く。残さなかった決定は、手順 8 の結果ファイルに `--not-kept "<決定>: <理由>"` で 1 つずつ書く（コミットが無いので、仕上げはここから記録に写す）。
+何も残さないとき（材料に決定が無く、すべて「残さない」と判定し、リポジトリの対策も、書く業務の知識も無い）は、コミットしない。`"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" pr-check-off <計画のディレクトリ> 決定と学びの記録 なし` で、進捗の行にチェックを入れて「なし」と書く。残さなかった決定は、手順 8 の結果ファイルに `--not-kept "<決定>: <理由>"` で 1 つずつ書く（コミットが無いので、仕上げはここから記録に写す）。
 
 ### 8. 結果ファイルを書いて報告する
 
 止まったときも書く（`--status stopped --stopped-reason "<…>"`）。コミットしなかったときは `--commit` を付けない。コミットしなかったときは、残さなかった決定を `--not-kept` で書く。
 
 ```bash
-shipstack result <計画のディレクトリ> --name {{計画名}}-decisions --skill recording-plan-decisions --status done --commit <短いハッシュ> --pr <機能の PR の URL> --summary "<残したもの、残さなかった決定の数、workflow-feedback.md に書いたこと>"
+"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" result <計画のディレクトリ> --name {{計画名}}-decisions --skill recording-plan-decisions --status done --commit <短いハッシュ> --pr <機能の PR の URL> --summary "<残したもの、残さなかった決定の数、workflow-feedback.md に書いたこと>"
 ```
 
 そのうえで、残したもの（ADR の番号と表題、足した仕組み、書いた業務の知識）、コミットのハッシュを、終わったことの報告として示す。

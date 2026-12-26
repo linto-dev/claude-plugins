@@ -4,7 +4,7 @@ description: 機能の追加や改修の要求（議事録、資料、思いつ�
 argument-hint: <要求（何をしたいか。議事録や資料のパスも書ける）>
 disable-model-invocation: true
 effort: high
-allowed-tools: Bash(shipstack check-requirements *), Bash(shipstack session *)
+allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" check-requirements *), Bash("${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" session *)
 ---
 
 # 要件を定義する
@@ -13,7 +13,7 @@ allowed-tools: Bash(shipstack check-requirements *), Bash(shipstack session *)
 
 この要件定義書を、別のセッションの計画のスキル（`writing-implementation-plan`）が読んで技術の設計とフェーズを決め、人に聞かないワーカーが実装する。計画のスキルは要件定義書に書いてあることを聞き直さない。ここで決めなかった製品の判断は、誰も決めないまま実装される。何を、なぜ、どこまで作るかは、ここで利用者と詰めて書き切る。どう作るかは決めない。
 
-要件定義書は計画のディレクトリ（リポジトリの外）に置く文書で、コミットしない。形と書き方の決まりは [references/requirements-format.md](references/requirements-format.md) にある。形の確かめは `shipstack` コマンド（プラグインの `bin/`。Bash の PATH にある）で行い、リポジトリのルートで実行する。
+要件定義書は計画のディレクトリ（リポジトリの外）に置く文書で、コミットしない。形と書き方の決まりは [references/requirements-format.md](references/requirements-format.md) にある。形の確かめは `shipstack` コマンド（`"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack"`。いつもこのパスで打ち、裸の `shipstack` では打たない）で行い、リポジトリのルートで実行する。
 
 利用者への質問と報告、要件定義書は日本語で書く。
 
@@ -50,7 +50,7 @@ allowed-tools: Bash(shipstack check-requirements *), Bash(shipstack session *)
 - 計画のディレクトリを作り（`mkdir -p <計画のディレクトリ>`）、この会話を記録する。かかった時間とトークンを、後で `shipstack usage` が集める（点検のサブエージェントの分も含む）
 
   ```bash
-  shipstack session <計画のディレクトリ> requirements ${CLAUDE_SESSION_ID}
+  "${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" session <計画のディレクトリ> requirements ${CLAUDE_SESSION_ID}
   ```
 
 ### 2. 材料を読み、要求を言い直す
@@ -95,7 +95,7 @@ allowed-tools: Bash(shipstack check-requirements *), Bash(shipstack session *)
 [references/requirements-format.md](references/requirements-format.md) の雛形を写し、「書き方の決まり」に従って `<計画のディレクトリ>/requirements.md` に書く。
 
 ```bash
-shipstack check-requirements <計画のディレクトリ>
+"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" check-requirements <計画のディレクトリ>
 ```
 
 - `problems` が出たら直し、出なくなるまで繰り返す

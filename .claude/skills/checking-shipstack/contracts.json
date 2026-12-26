@@ -30,6 +30,7 @@
     "cc-plugins-components": "https://code.claude.com/docs/en/plugins/components.md",
     "cc-plugins-loading": "https://code.claude.com/docs/en/plugins/loading.md",
     "cc-settings": "https://code.claude.com/docs/en/settings.md",
+    "cl-plugins-build": "https://claude.com/docs/plugins/build.md",
     "api-effort": "https://platform.claude.com/docs/en/build-with-claude/effort.md",
     "api-skills-best-practices": "https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices.md",
     "api-prompting-opus-5-6": "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6.md",
@@ -46,7 +47,7 @@
       "documented": true,
       "pages": ["cc-headless", "cc-cli-reference"],
       "keywords": ["stream-json", "--output-format", "--input-format", ["-p", "--verbose"]],
-      "used_in": ["plugins/shipstack/bin/shipstack"],
+      "used_in": ["plugins/shipstack/scripts/shipstack"],
       "verify": "shipstack の試験（偽の claude に渡した引数）と、指揮役を実際に動かしたときのイベント",
       "verified": "2.1.327（2026-11-18、文書）"
     },
@@ -56,7 +57,7 @@
       "documented": true,
       "pages": ["cc-permission-modes", "cc-headless", "cc-cli-reference", "cc-errors"],
       "keywords": ["--permission-mode", "defaultMode", ["auto mode", "-p"], ["auto mode", "headless"], ["auto mode", "unavailable"], ["auto mode", "manual mode"]],
-      "used_in": ["plugins/shipstack/bin/shipstack"],
+      "used_in": ["plugins/shipstack/scripts/shipstack"],
       "verify": "文書の permission-modes と、ワーカーの system/init の permissionMode",
       "verified": "2.1.353（2026-12-19、文書。2.1.345 より前の版が 2027-02-16 から拒否されることは未実測）"
     },
@@ -66,7 +67,7 @@
       "documented": true,
       "pages": ["cc-headless", "cc-cli-reference"],
       "keywords": ["--permission-prompts", "permission-prompts"],
-      "used_in": ["plugins/shipstack/bin/shipstack"],
+      "used_in": ["plugins/shipstack/scripts/shipstack"],
       "verify": "shipstack の試験（偽の claude に渡した引数）と文書の headless",
       "verified": "2.1.327（2026-11-18、文書）"
     },
@@ -76,7 +77,7 @@
       "documented": true,
       "pages": ["cc-permission-modes", "cc-permissions"],
       "keywords": ["permissions.allow", ["auto mode", "allow rule"], ["allow rule", "Bash("]],
-      "used_in": ["plugins/shipstack/bin/shipstack", "plugins/shipstack/docs/cli.md"],
+      "used_in": ["plugins/shipstack/scripts/shipstack", "plugins/shipstack/docs/cli.md"],
       "verify": "文書の permission-modes の「捨てられる許可ルール」と、check-plan の広すぎるルールの判定",
       "verified": "2.1.327（2026-11-18、文書）"
     },
@@ -86,7 +87,7 @@
       "documented": true,
       "pages": ["cc-cli-reference", "cc-hooks"],
       "keywords": ["--settings"],
-      "used_in": ["plugins/shipstack/bin/shipstack"],
+      "used_in": ["plugins/shipstack/scripts/shipstack"],
       "verify": "shipstack の試験（--settings の中身）と、2026-11-18 に 2.1.327 で、--settings の落ちるフックがコマンドを止めたこと",
       "verified": "2.1.327（2026-11-18、実測）"
     },
@@ -96,7 +97,7 @@
       "documented": true,
       "pages": ["cc-auto-mode-config", "cc-permission-modes"],
       "keywords": ["autoMode", "hard_deny", "$defaults", ["autoMode", "--settings"], ["autoMode", "project settings"]],
-      "used_in": ["plugins/shipstack/bin/shipstack", "plugins/shipstack/docs/cli.md"],
+      "used_in": ["plugins/shipstack/scripts/shipstack", "plugins/shipstack/docs/cli.md"],
       "verify": "claude --settings '{\"autoMode\": {\"environment\": [\"$defaults\", \"<目印>\"]}}' auto-mode config の出力に目印が出るか",
       "verified": "2.1.340（2026-12-09、実測）"
     },
@@ -106,7 +107,7 @@
       "documented": true,
       "pages": ["cc-cli-reference", "cc-sessions", "api-preserved-thinking"],
       "keywords": ["--resume", "--session-id", "CLAUDE_CONFIG_DIR", ["resume", "transcript"], "allow-account-switch", "ACCOUNT_DIALOG", ["another account", "session"]],
-      "used_in": ["plugins/shipstack/bin/shipstack"],
+      "used_in": ["plugins/shipstack/scripts/shipstack"],
       "verify": "文書の cli-reference（--resume にパスを渡せる）と、2026-11-07 の実測。2 つのアカウントの設定のフォルダで、片方で始めた会話をもう片方から claude -p --resume <記録ファイルのパス> で続け、環境変数の有無で止まるかを流し比べる",
       "verified": "2.1.341（2026-12-09、CHANGELOG と --help・本体の文字列。アカウントを替えた再開は未実測）"
     },
@@ -116,7 +117,7 @@
       "documented": true,
       "pages": ["cc-model-config", "cc-cli-reference", "cc-env-vars", "cc-skills"],
       "keywords": ["--effort", "CLAUDE_CODE_EFFORT_LEVEL", "effortLevel", "modelSettings", ["effort", "skill"], ["effort", "default"]],
-      "used_in": ["plugins/shipstack/bin/shipstack", "plugins/shipstack/docs/cli.md", "plugins/shipstack/README.md"],
+      "used_in": ["plugins/shipstack/scripts/shipstack", "plugins/shipstack/docs/cli.md", "plugins/shipstack/README.md"],
       "verify": "文書の model-config の「Adjust effort level」",
       "verified": "2.1.327（2026-11-18、文書）"
     },
@@ -126,7 +127,7 @@
       "documented": true,
       "pages": ["cc-model-config", "api-effort", "api-models-overview", "api-model-deprecations", "api-release-notes"],
       "keywords": ["Opus", "Sonnet", "Haiku", "Fable", "default model", "default effort"],
-      "used_in": ["plugins/shipstack/README.md", "plugins/shipstack/docs/cli.md", "plugins/shipstack/skills/writing-implementation-plan/references/plan-format.md", "plugins/shipstack/bin/shipstack"],
+      "used_in": ["plugins/shipstack/README.md", "plugins/shipstack/docs/cli.md", "plugins/shipstack/skills/writing-implementation-plan/references/plan-format.md", "plugins/shipstack/scripts/shipstack"],
       "verify": "文書の model-config と、platform の effort・models overview・model deprecations",
       "verified": "2.1.354（2026-12-21、文書）"
     },
@@ -146,7 +147,7 @@
       "documented": true,
       "pages": ["cc-model-config", "cc-errors", "api-whats-new-opus-5-6"],
       "keywords": ["switchModelsOnFlag", "model_refusal", "REFUSAL_FALLBACK", ["flagged", "model"], ["safeguards", "flagged"]],
-      "used_in": ["plugins/shipstack/bin/shipstack", "plugins/shipstack/docs/cli.md", "plugins/shipstack/README.md"],
+      "used_in": ["plugins/shipstack/scripts/shipstack", "plugins/shipstack/docs/cli.md", "plugins/shipstack/README.md"],
       "verify": "文書の model-config の「Automatic model fallback」と「Ask before switching」、Agent SDK の SDKModelRefusalFallbackMessage と SDKModelRefusalNoFallbackMessage",
       "verified": "2.1.355（2026-12-22、文書。本物の分類器に当てては未実測）"
     },
@@ -156,7 +157,7 @@
       "documented": true,
       "pages": ["cc-headless", "cc-permission-modes"],
       "keywords": ["system/init", ["init", "permissionMode"], "init event", "plugin_errors", ["init", "plugins"]],
-      "used_in": ["plugins/shipstack/bin/shipstack"],
+      "used_in": ["plugins/shipstack/scripts/shipstack"],
       "verify": "文書の headless の「Read session metadata」と「Fail CI when a plugin or MCP server doesn't load」。2026-11-18 に 2.1.327 で、--settings '{\"disableAutoMode\":\"disable\"}' を付けると permissionMode が default になり、--plugin-dir のプラグインが plugins に source: shipstack@inline で載ること",
       "verified": "2.1.327（2026-11-18、文書と実測）"
     },
@@ -166,7 +167,7 @@
       "documented": true,
       "pages": ["cc-headless", "cc-hooks"],
       "keywords": ["hook_response", "hook_started", ["SessionStart", "init"], ["SessionStart", "resume"], ["SessionStart", "-p"]],
-      "used_in": ["plugins/shipstack/bin/shipstack"],
+      "used_in": ["plugins/shipstack/scripts/shipstack"],
       "verify": "文書の headless の「Read session metadata」と Agent SDK の SDKHookResponseMessage。2026-11-18 に 2.1.327 で、echo 印 >&2 のフックの hook_response の stderr に印が載り、--resume でも init より前に流れること",
       "verified": "2.1.327（2026-11-18、文書と実測）"
     },
@@ -176,7 +177,7 @@
       "documented": true,
       "pages": ["cc-headless", "cc-cli-reference", "cc-env-vars"],
       "keywords": ["--bare", "bare mode", "CLAUDE_CODE_SIMPLE", ["bare", "default"]],
-      "used_in": ["plugins/shipstack/bin/shipstack"],
+      "used_in": ["plugins/shipstack/scripts/shipstack"],
       "verify": "文書の headless の「Start faster with bare mode」。2026-11-18 に 2.1.327 で、claude --bare -p では --settings の SessionStart のフックの hook_response が流れないこと",
       "verified": "2.1.327（2026-11-18、文書と実測）"
     },
@@ -186,7 +187,7 @@
       "documented": true,
       "pages": ["cc-plugins-loading", "cc-cli-reference", "cc-headless"],
       "keywords": ["--plugin-dir", "@inline", "CLAUDE_CODE_PLUGIN_DIRS", ["plugin-dir", "precedence"], ["plugin-dir", "same name"], ["plugin-dir", "override"]],
-      "used_in": ["plugins/shipstack/bin/shipstack", "plugins/shipstack/README.md"],
+      "used_in": ["plugins/shipstack/scripts/shipstack", "plugins/shipstack/README.md"],
       "verify": "文書の plugins/loading の「Name conflicts」。2026-11-18 に 2.1.327 で、--plugin-dir のプラグインが init の plugins に source: shipstack@inline・path: 渡した場所で載ること（インストール済みのものとの置き換えは、文書だけで確かめた）",
       "verified": "2.1.327（2026-11-18、文書と実測）"
     },
@@ -196,7 +197,7 @@
       "documented": true,
       "pages": ["cc-settings", "cc-hooks", "cc-model-config"],
       "keywords": ["ultracode", "disableAllHooks", ["settings", "precedence"], ["--settings", "override"]],
-      "used_in": ["plugins/shipstack/bin/shipstack"],
+      "used_in": ["plugins/shipstack/scripts/shipstack"],
       "verify": "文書の settings の「Settings precedence」、hooks の「Disable or remove hooks」、model-config の ultracode",
       "verified": "2.1.327（2026-11-18、文書）"
     },
@@ -206,7 +207,7 @@
       "documented": true,
       "pages": ["cc-headless"],
       "keywords": ["api_retry", "retry_delay_ms"],
-      "used_in": ["plugins/shipstack/bin/shipstack"],
+      "used_in": ["plugins/shipstack/scripts/shipstack"],
       "verify": "文書の headless の「Handle API retries」",
       "verified": "2.1.327（2026-11-18、文書）"
     },
@@ -216,7 +217,7 @@
       "documented": true,
       "pages": ["cc-headless"],
       "keywords": ["permission_denied", "permission_denials"],
-      "used_in": ["plugins/shipstack/bin/shipstack"],
+      "used_in": ["plugins/shipstack/scripts/shipstack"],
       "verify": "文書の headless",
       "verified": "2.1.327（2026-11-18、文書）"
     },
@@ -226,7 +227,7 @@
       "documented": true,
       "pages": ["cc-headless"],
       "keywords": ["total_cost_usd", "modelUsage", ["result", "stream-json"]],
-      "used_in": ["plugins/shipstack/bin/shipstack"],
+      "used_in": ["plugins/shipstack/scripts/shipstack"],
       "verify": "文書の headless と Agent SDK の SDKResultMessage",
       "verified": "2.1.327（2026-11-18、文書）"
     },
@@ -236,7 +237,7 @@
       "documented": true,
       "pages": ["cc-errors", "cc-env-vars"],
       "keywords": ["RETRY_WATCHDOG", "MAX_RETRIES", "api_retry"],
-      "used_in": ["plugins/shipstack/bin/shipstack", "plugins/shipstack/docs/cli.md"],
+      "used_in": ["plugins/shipstack/scripts/shipstack", "plugins/shipstack/docs/cli.md"],
       "verify": "文書の errors の「Tune retry behavior」",
       "verified": "2.1.327（2026-11-18、文書）"
     },
@@ -266,7 +267,7 @@
       "documented": false,
       "pages": ["cc-skills", "cc-headless"],
       "keywords": ["disable-model-invocation", "Skill tool", ["skill", "slash"], ["skill", "-p"]],
-      "used_in": ["plugins/shipstack/bin/shipstack"],
+      "used_in": ["plugins/shipstack/scripts/shipstack"],
       "verify": "指揮役を実際に動かして、ワーカーがスキルの手順で動くこと",
       "verified": "2.1.322（2026-11-13、実測）"
     },
@@ -286,7 +287,7 @@
       "documented": false,
       "pages": ["cc-hooks", "cc-sessions"],
       "keywords": [["resume", "hook"], ["resume", "skill"]],
-      "used_in": ["plugins/shipstack/bin/shipstack", "plugins/shipstack/docs/cli.md"],
+      "used_in": ["plugins/shipstack/scripts/shipstack", "plugins/shipstack/docs/cli.md"],
       "verify": "スキルのフックだけで止まるコマンドを、新しい会話と --resume した会話で流し比べる",
       "verified": "2.1.319（2026-11-07、実測）"
     },
@@ -306,7 +307,7 @@
       "documented": true,
       "pages": ["cc-cli-reference", "cc-chrome"],
       "keywords": ["--chrome", "claude-in-chrome", "Claude in Chrome"],
-      "used_in": ["plugins/shipstack/bin/shipstack", "plugins/shipstack/skills/verifying-release/SKILL.md"],
+      "used_in": ["plugins/shipstack/scripts/shipstack", "plugins/shipstack/skills/verifying-release/SKILL.md"],
       "verify": "端末で shipstack check を動かし、検証が始まってブラウザの道具が使えること",
       "verified": "2.1.357（2026-12-24、実測）。コマンドとブラウザの項目を 1 件ずつ検証した。--add-dir を付けると、始めるときにフォルダを信頼するかを人に聞く"
     },
@@ -326,19 +327,29 @@
       "documented": true,
       "pages": ["cc-hooks"],
       "keywords": ["onFailure", ["hook", "fail"], ["hook", "timeout"], ["hook", "timed out"]],
-      "used_in": ["plugins/shipstack/skills/implementing-plan-phase/SKILL.md", "plugins/shipstack/skills/merging-main-into-feature/SKILL.md", "plugins/shipstack/skills/recording-plan-decisions/SKILL.md", "plugins/shipstack/skills/finalizing-feature-pr/SKILL.md", "plugins/shipstack/bin/shipstack", ".claude/settings.json"],
+      "used_in": ["plugins/shipstack/skills/implementing-plan-phase/SKILL.md", "plugins/shipstack/skills/merging-main-into-feature/SKILL.md", "plugins/shipstack/skills/recording-plan-decisions/SKILL.md", "plugins/shipstack/skills/finalizing-feature-pr/SKILL.md", "plugins/shipstack/scripts/shipstack", ".claude/settings.json"],
       "verify": "使い捨てのプラグインに exit 1 で終わるフックを置き、onFailure の有無で echo が通るかを流し比べる",
       "verified": "2.1.327（2026-11-18、実測）"
     },
     {
       "id": "plugin-layout",
-      "claim": "プラグインのスキルは skills/<名前>/SKILL.md に置く。プラグインの根の bin/ は、プラグインが有効な間 Bash ツールの PATH に入り、スキルは shipstack を裸のコマンドで呼べ、allowed-tools の Bash(shipstack …) の事前の許可も効く。claude -p --plugin-dir で読んだプラグインでも、フォークしたスキル（context: fork）でも同じ（この 2 つは文書に無い）",
+      "claim": "プラグインのスキルは skills/<名前>/SKILL.md に置く。プラグインのスキルでは、SKILL.md の本文と allowed-tools の ${CLAUDE_PLUGIN_ROOT} がプラグインの場所に置き換わり、allowed-tools の Bash(\"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack\" <サブコマンド> *) の事前の許可が、本文の同じ形のコマンドに効く。claude -p --plugin-dir で読んだプラグインでも、フォークしたスキル（context: fork）でも同じ（この 2 つは文書に無い）",
       "documented": false,
-      "pages": ["cc-plugins-components", "cc-plugins-manifest"],
-      "keywords": ["SKILL.md", ["plugin", "skills/"], ["plugin", "bin/"], "PATH"],
-      "used_in": ["plugins/shipstack/bin/shipstack", "plugins/shipstack/skills"],
-      "verify": "使い捨てのプラグインに bin/<コマンド> と、それを allowed-tools で許して呼ぶスキル（ふつうのものと context: fork のもの）を置き、claude -p --plugin-dir <場所> --permission-mode default --permission-prompts none で呼ぶ。拒否されずにコマンドの出力が返れば、PATH と事前の許可が効いている",
-      "verified": "2.1.331（2026-11-25、実測）"
+      "pages": ["cc-skills", "cc-plugins-components", "cc-plugins-manifest"],
+      "keywords": ["SKILL.md", ["plugin", "skills/"], "CLAUDE_PLUGIN_ROOT", "allowed-tools"],
+      "used_in": ["plugins/shipstack/scripts/shipstack", "plugins/shipstack/skills"],
+      "verify": "使い捨てのプラグインに scripts/<コマンド> と、そのサブコマンドの 1 つだけを allowed-tools で許して 2 つを呼ぶスキル（ふつうのものと context: fork のもの）を置き、claude -p --plugin-dir <場所> --permission-mode default --permission-prompts none で呼ぶ。許したほうだけが拒否されずに出力を返せば、置き換えと事前の許可が効いている",
+      "verified": "2.1.358（2026-12-26、実測）"
+    },
+    {
+      "id": "plugin-claude-ai-install",
+      "claim": "claude.ai のアカウントに入れたプラグインは、クラウドの会話に読み込まれる。最上位に bin/ のあるプラグインは、claude.ai に入れられない（実行ファイルは scripts/ などに置く）",
+      "documented": true,
+      "pages": ["cl-plugins-build", "cc-plugins-loading"],
+      "keywords": [["plugin", "bin/"], ["plugin", "synced"], ["plugin", "claude.ai"]],
+      "used_in": ["plugins/shipstack/scripts/shipstack", "plugins/shipstack/docs/cli.md", "plugins/shipstack/README.md"],
+      "verify": "文書の claude.com の plugins/build（bin/ の制限）と、plugins/loading の「Plugins synced from claude.ai」",
+      "verified": "文書（2026-12-26）"
     },
     {
       "id": "plugin-manifest",
@@ -376,7 +387,7 @@
       "documented": false,
       "pages": ["cc-sessions"],
       "keywords": ["transcript file", ".jsonl", "turn_duration", "cost-state", "cleanupPeriodDays"],
-      "used_in": ["plugins/shipstack/bin/shipstack"],
+      "used_in": ["plugins/shipstack/scripts/shipstack"],
       "verify": "終わった計画で shipstack usage を流し、時間とトークンが「—」にならないこと",
       "verified": "2.1.322（2026-11-13、実測）"
     },

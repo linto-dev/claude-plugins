@@ -12,19 +12,19 @@
 /shipstack:writing-implementation-plan <計画のディレクトリ>
                                                     計画（README とフェーズごとの計画書）を書く。技術の判断を利用者に聞く
         ↓ 利用者が計画を読んで承認する
-<プラグインの場所>/bin/shipstack run <計画のディレクトリ>
+<プラグインの場所>/scripts/shipstack run <計画のディレクトリ>
                                                     指揮役がワーカーを順に起動する（人に聞かない）
           implementing-plan-phase      フェーズごとに実装・検査・1 コミット・push、機能の PR を更新
           merging-main-into-feature    main が進んだら取り込む
           recording-plan-decisions     決定を ADR と docs/ に残す
           finalizing-feature-pr        E2E と CI を確かめ、検証ファイルを書き、PR の draft を外す
         ↓ プレビュー環境で確かめることが残っていれば
-<プラグインの場所>/bin/shipstack check <計画のディレクトリ>
+<プラグインの場所>/scripts/shipstack check <計画のディレクトリ>
                                                     新しい会話が、CLI と Chrome でプレビュー環境を検証する
         ↓
 人が PR を読んでマージする（マージが本番へのデプロイ）
         ↓ 同じコマンドで、本番を検証する
-<プラグインの場所>/bin/shipstack check <計画のディレクトリ>
+<プラグインの場所>/scripts/shipstack check <計画のディレクトリ>
 ```
 
 要件定義と計画は、書いた本人ではない点検（`reviewing-requirements`・`reviewing-implementation-plan`。会話を引き継がないサブエージェント）を 1 回ずつ通します。
@@ -41,7 +41,7 @@
 | `finalizing-feature-pr` | 指揮役が起動する | 検証ファイルを書き、機能の PR を仕上げる |
 | `verifying-release` | `shipstack check` が起動する | マージの前と後の検証をし、結果を記録する |
 
-スキルの外に、全スキルが使う共通のスクリプトがあります。`bin/shipstack`（指揮役とサブコマンド。スキルの会話では Bash の PATH に入る）と `scripts/guard.py`（決まりのフック）です。動きは [docs/cli.md](docs/cli.md) にあります。
+スキルの外に、全スキルが使う共通のスクリプトがあります。`scripts/shipstack`（指揮役とサブコマンド）と `scripts/guard.py`（決まりのフック）です。動きは [docs/cli.md](docs/cli.md) にあります。
 
 ## 要るもの
 
@@ -64,6 +64,16 @@ Claude Code の会話で次を打ちます。
 ```
 
 要件定義と計画を打つ設定のフォルダ（`CLAUDE_CONFIG_DIR`。既定は `~/.claude`）に入れます。ワーカー（`claude -p`）には、指揮役が `--plugin-dir` で自分と同じ版のプラグインを読ませるので、ワーカーだけを 2 つ目のアカウントで動かすときは、そのアカウントに入れなくても動きます。更新は `/plugin marketplace update linto-dev` で受け取ります。
+
+claude.ai のアカウントに入れると、[クラウドの会話](https://code.claude.com/docs/en/claude-code-on-the-web)にも読み込まれます。[claude.ai/customize/plugins](https://claude.ai/customize/plugins) の **Add > Add marketplace** で `linto-dev/claude-plugins` を足し、shipstack を **Add** します（Team と Enterprise では、足せるものを Owner が決める）。ただし、クラウドの会話では `gh pr` が使えないので、`shipstack run` はまだ動きません。
+
+### 0.10.0 で変わったこと
+
+指揮役の場所が `bin/shipstack` から `scripts/shipstack` に変わりました。最上位に `bin/` のあるプラグインは、claude.ai のアカウントに[入れられない](https://claude.com/docs/plugins/build)ためです。
+
+- 指揮役を打つコマンドの `<プラグインの場所>` の後ろを `scripts/shipstack` に替えます。`bin/shipstack` を探す自作の起動スクリプトやエイリアスは、直さないと、手元に残った前の版を動かし続けます
+- スキルの会話でも、裸の `shipstack` は PATH に入りません。スキルは `"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack"` で呼びます
+- 途中の計画はそのまま続けられます
 
 ### 0.9.0 で変わったこと
 
@@ -92,7 +102,7 @@ Anthropic の [Unhobbling agent harnesses](https://claude.dev/blog/unhobbling-ag
 
 ### 0.6.0 で変わったこと
 
-指揮役の場所が `skills/shipstack-shared/scripts/shipstack` から `bin/shipstack` に変わりました。指揮役を打つコマンドの `<プラグインの場所>` の後ろを `bin/shipstack` に替えます。途中の計画はそのまま続けられます。
+指揮役の場所が `skills/shipstack-shared/scripts/shipstack` から `bin/shipstack` に変わりました（0.10.0 で `scripts/shipstack` に変わった）。途中の計画はそのまま続けられます。
 
 ### 前の名前（plan-phases）から移る
 
@@ -104,7 +114,7 @@ claude plugin uninstall plan-phases@linto-dev
 claude plugin install shipstack@linto-dev
 ```
 
-- スキルは `/shipstack:<スキル>`、指揮役は `<プラグインの場所>/bin/shipstack run …` で呼ぶ。スキルの名前は変わらない
+- スキルは `/shipstack:<スキル>`、指揮役は `<プラグインの場所>/scripts/shipstack run …` で呼ぶ。スキルの名前は変わらない
 - 環境変数の頭は `PLAN_PHASES_` から `SHIPSTACK_` に変わった（`SHIPSTACK_MODEL` など）
 - 途中の計画はそのまま続けられる（計画のディレクトリ、`.runs/`、コミットの「フェーズ:」の行は名前に頼らない）。`usage` は前の名前で動かした会話も数える
 
@@ -115,11 +125,11 @@ claude plugin install shipstack@linto-dev
 3. 計画を読んで承認し、「開始前に人がすること」を済ませてから、リポジトリのルートで指揮役を動かす
 
    ```bash
-   <プラグインの場所>/bin/shipstack run <計画のディレクトリ> --dry-run
-   <プラグインの場所>/bin/shipstack run <計画のディレクトリ>
+   <プラグインの場所>/scripts/shipstack run <計画のディレクトリ> --dry-run
+   <プラグインの場所>/scripts/shipstack run <計画のディレクトリ>
    ```
 
-4. 仕上げが済むと、マージの前の検証の項目が出る。残っていれば `<プラグインの場所>/bin/shipstack check <計画のディレクトリ>` を打って検証し、PR をマージコミットでマージする
+4. 仕上げが済むと、マージの前の検証の項目が出る。残っていれば `<プラグインの場所>/scripts/shipstack check <計画のディレクトリ>` を打って検証し、PR をマージコミットでマージする
 5. 本番へのデプロイが終わったら、同じコマンドをもう一度打つ（マージの後の検証になる）
 
 計画のディレクトリの `.runs/` に、ワーカーの記録と、手順ごとの時間・トークン（`shipstack usage <計画のディレクトリ>`）が残ります。

@@ -17,7 +17,7 @@ hooks:
 
 引数: `$ARGUMENTS`（計画書のパス）
 
-計画書と同じディレクトリが**計画のディレクトリ**、その `README.md` が**計画の README** になる。判断の要らない操作は `shipstack` コマンド（プラグインの `bin/`。Bash の PATH にある）で行う。出力は JSON で、`ok` が false なら `problems` か `error` を読む。スクリプトはリポジトリのルートで実行する（計画のディレクトリが Git の外にあるので、そこに cd すると git と gh が動かない）。
+計画書と同じディレクトリが**計画のディレクトリ**、その `README.md` が**計画の README** になる。判断の要らない操作は `shipstack` コマンド（`"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack"`。いつもこのパスで打ち、裸の `shipstack` では打たない）で行う。出力は JSON で、`ok` が false なら `problems` か `error` を読む。スクリプトはリポジトリのルートで実行する（計画のディレクトリが Git の外にあるので、そこに cd すると git と gh が動かない）。
 
 利用者への報告と結果ファイルは日本語で書く。
 
@@ -41,12 +41,12 @@ hooks:
 - `{{許可するコマンド}}` に書かれたコマンドは実行してよい。1 回の Bash で単独で実行し、ほかのコマンドと（`&&`・`;`・`|` で）つながない。指揮役が渡す許可ルールはつないだ全体には効かず、auto mode の分類器に回って拒否されることがある。権限が足りずに拒否された操作は繰り返さず、できなかったこととして記録する
 - クラウド（Cloudflare・Google Cloud など）は読むだけにする。`shipstack values` の出力に「クラウドの CLI」があれば、そこに書かれた CLI とアカウントで、ログ・設定・データ（データベースには読むだけの問い合わせ）を読んでよい。作る・変える・消す・デプロイする操作は、auto mode の分類器が止める。要るなら、人が行う作業として結果ファイルの `--manual-step` に書く
 - クラウドの CLI がログインを求めたら、ログインのコマンドは打たない（ブラウザでの承認が要る）。手元の変更はそのままにして、結果ファイルを `--status login --stopped-reason "<CLI と、エラーの 1 行と、CLI が示したログインのコマンド>"`（`--summary` には、どこまで進んだか）で書いて終える。指揮役（`shipstack run`）が人にログインを求め、済んだらこの会話の続きから再開する
-- 作業や環境の問題に当たったら、止まらずに `shipstack report <計画のディレクトリ> "<起きたことと、どう回り道したか>"` で 1 件ずつ書いて続ける。たとえば、計画書のコマンドが書いたとおりに動かない、shipstack やスキルのスクリプトが落ちるか黙って失敗する、資格情報や権限が効かない、計画書と今のコードが食い違う。直せたものや回り道できたものも書く（指揮役が利用者に示し、決定と学びの記録がフローと計画の雛形を直す材料にする）。止まるかどうかの決まりは変わらない
+- 作業や環境の問題に当たったら、止まらずに `"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" report <計画のディレクトリ> "<起きたことと、どう回り道したか>"` で 1 件ずつ書いて続ける。たとえば、計画書のコマンドが書いたとおりに動かない、shipstack やスキルのスクリプトが落ちるか黙って失敗する、資格情報や権限が効かない、計画書と今のコードが食い違う。直せたものや回り道できたものも書く（指揮役が利用者に示し、決定と学びの記録がフローと計画の雛形を直す材料にする）。止まるかどうかの決まりは変わらない
 
 ## 値を読む
 
 ```bash
-shipstack values <計画のディレクトリ> --require 計画名 機能ブランチ インストール 静的解析 テスト テストの範囲 "UI の方針" "PR の決まり" 許可するコマンド "PR のタイトル"
+"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" values <計画のディレクトリ> --require 計画名 機能ブランチ インストール 静的解析 テスト テストの範囲 "UI の方針" "PR の決まり" 許可するコマンド "PR のタイトル"
 ```
 
 `values` の値を、以下の `{{…}}` に使う。「なし」の欄は null になる。表に無い欄があると失敗するので、推測で埋めずに止まる（無い欄を `stopped_reason` に書く）。作業名は計画書の冒頭に書いてある（`<計画名>-p<番号>`）。
@@ -65,7 +65,7 @@ shipstack values <計画のディレクトリ> --require 計画名 機能ブラ�
 
 ### 1. 始める前の確認
 
-- `shipstack preflight <計画のディレクトリ>` を実行する（機能ブランチで、origin と同じで、未コミットの変更が無い）。`ok` が false なら、触らずに止まる（他の作業が混ざるため）
+- `"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" preflight <計画のディレクトリ>` を実行する（機能ブランチで、origin と同じで、未コミットの変更が無い）。`ok` が false なら、触らずに止まる（他の作業が混ざるため）
 
 ### 2. 実装
 
@@ -85,7 +85,7 @@ shipstack values <計画のディレクトリ> --require 計画名 機能ブラ�
 前の手順は、push の後に CI を待たずに終えている。前の push の CI と、1 つ前のフェーズの「push の後の確認」を、ここで確かめる。CI は同じ PR への次の push で取り消されるので、自分の push より前に確かめる。
 
 ```bash
-shipstack previous <計画のディレクトリ> <作業名>
+"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" previous <計画のディレクトリ> <作業名>
 ```
 
 - 前景で実行し、終わるまで待つ（バックグラウンドや Monitor にしない）。`ci` が `pending` なら、もう一度実行する。3 回続けて `pending` なら待たずに進み、報告に書く
@@ -108,7 +108,7 @@ shipstack previous <計画のディレクトリ> <作業名>
 1. 下書きを出す
 
    ```bash
-   shipstack commit-skeleton phase <計画書のパス>
+   "${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" commit-skeleton phase <計画書のパス>
    ```
 
 2. `<…>` の置き換える場所を埋める。各項目の書き方は [references/commit-message.md](references/commit-message.md) にある
@@ -119,14 +119,14 @@ shipstack previous <計画のディレクトリ> <作業名>
    cat > "$msg" <<'EOF'
    <埋めたコミットメッセージの全文>
    EOF
-   shipstack commit-check phase "$msg" --plan <計画書のパス> && git commit -F "$msg"
+   "${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" commit-check phase "$msg" --plan <計画書のパス> && git commit -F "$msg"
    ```
 
 ### 6. push と PR の更新
 
 1. `git push` で `origin/{{機能ブランチ}}` に push する
-2. 機能の PR が無ければ draft で作る（最初のフェーズ）。有れば何もせずに URL を返す。タイトルと本文（なぜ・進捗）は計画の README から取る: `shipstack pr-create <計画のディレクトリ>`
-3. 機能の PR の本文の進捗で、このフェーズの行にチェックを入れ、コミットの短いハッシュを書き足す: `shipstack pr-check-off <計画のディレクトリ> <作業名> <短いハッシュ>`
+2. 機能の PR が無ければ draft で作る（最初のフェーズ）。有れば何もせずに URL を返す。タイトルと本文（なぜ・進捗）は計画の README から取る: `"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" pr-create <計画のディレクトリ>`
+3. 機能の PR の本文の進捗で、このフェーズの行にチェックを入れ、コミットの短いハッシュを書き足す: `"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" pr-check-off <計画のディレクトリ> <作業名> <短いハッシュ>`
 4. この push の CI と、このフェーズの「push の後の確認」は待たない。次のフェーズのワーカーが自分の push の前に確かめ、最後のフェーズの分は仕上げが確かめる。CI を待つコマンド（`shipstack ci`、`gh pr checks --watch`、Monitor）は使わずに 7 に進む
 
 ### 7. 結果ファイルを書いて報告する
@@ -134,7 +134,7 @@ shipstack previous <計画のディレクトリ> <作業名>
 止まったときも書く（`--status stopped --stopped-reason "<止めた理由と、人に決めてほしいこと>"`）。
 
 ```bash
-shipstack result <計画のディレクトリ> --name <作業名> --skill implementing-plan-phase --status done --commit <短いハッシュ> --pr <機能の PR の URL> --previous-ci <pass|fail|pending|none> --summary "<何をしたか、前の push の CI とその扱い、確かめた push の後の確認を 1〜3 行で。変えた約束、やめたテストのケース、従う決まりと CLAUDE.md の食い違いがあれば、それも>" --post-push "<push の後にしか確かめられなかった完了の条件>" --manual-step "<人が手で行う確認や作業>"
+"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" result <計画のディレクトリ> --name <作業名> --skill implementing-plan-phase --status done --commit <短いハッシュ> --pr <機能の PR の URL> --previous-ci <pass|fail|pending|none> --summary "<何をしたか、前の push の CI とその扱い、確かめた push の後の確認を 1〜3 行で。変えた約束、やめたテストのケース、従う決まりと CLAUDE.md の食い違いがあれば、それも>" --post-push "<push の後にしか確かめられなかった完了の条件>" --manual-step "<人が手で行う確認や作業>"
 ```
 
 `--post-push` と `--manual-step` は数だけ繰り返し、無ければ付けない。結果ファイルは自己申告なので、事実（ハッシュ、URL、前の push の CI の結果）だけを書く。指揮役（`shipstack run`）は、これと git・PR・手元を照らして確かめる。

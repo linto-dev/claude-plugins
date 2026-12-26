@@ -4,14 +4,14 @@ description: 要件定義書（requirements.md）から、どう作るか（技�
 argument-hint: <計画のディレクトリ（requirements.md のあるもの）>
 disable-model-invocation: true
 effort: high
-allowed-tools: Bash(shipstack check-requirements *), Bash(shipstack check-plan *), Bash(shipstack session *)
+allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" check-requirements *), Bash("${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" check-plan *), Bash("${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" session *)
 ---
 
 # 実装計画を書く
 
 引数: `$ARGUMENTS`（計画のディレクトリ。要件定義のスキル `defining-requirements` が書いた `requirements.md` がある）
 
-何を、なぜ、どこまで作るかは要件定義書で決まっている。ここでは、どう作るか（技術の設計とフェーズの切り方）を決めて計画に書く。この計画は、人に聞かないワーカーが `shipstack run` で 1 フェーズずつ実装する。実装の間は誰も答えないので、人が判断することはここで詰めて計画に書く。計画はリポジトリの外に置く文書で、コミットしない（マージの後も、フローの改善の記録として残す。正本はコードとテスト、コミット、機能の PR）。形の確かめは `shipstack` コマンド（プラグインの `bin/`。Bash の PATH にある）で行い、リポジトリのルートで実行する。
+何を、なぜ、どこまで作るかは要件定義書で決まっている。ここでは、どう作るか（技術の設計とフェーズの切り方）を決めて計画に書く。この計画は、人に聞かないワーカーが `shipstack run` で 1 フェーズずつ実装する。実装の間は誰も答えないので、人が判断することはここで詰めて計画に書く。計画はリポジトリの外に置く文書で、コミットしない（マージの後も、フローの改善の記録として残す。正本はコードとテスト、コミット、機能の PR）。形の確かめは `shipstack` コマンド（`"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack"`。いつもこのパスで打ち、裸の `shipstack` では打たない）で行い、リポジトリのルートで実行する。
 
 利用者への質問と報告、計画は日本語で書く。
 
@@ -64,14 +64,14 @@ allowed-tools: Bash(shipstack check-requirements *), Bash(shipstack check-plan *
 - 要件定義書の形を確かめる。`problems` が出たら計画を書かずに止まり、利用者に `/shipstack:defining-requirements` で直すよう伝える（要件は利用者と決めるもので、ここでは直さない）
 
   ```bash
-  shipstack check-requirements <計画のディレクトリ>
+  "${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" check-requirements <計画のディレクトリ>
   ```
 
 - 計画名は計画のディレクトリの名前、計画の置き場所はその親のフォルダ。`README.md` が既にあれば、読んでから続きとして直す
 - この会話を記録する。かかった時間とトークンを、後で `shipstack usage` が集める（点検のサブエージェントの分も含む）
 
   ```bash
-  shipstack session <計画のディレクトリ> plan ${CLAUDE_SESSION_ID}
+  "${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" session <計画のディレクトリ> plan ${CLAUDE_SESSION_ID}
   ```
 
 - 計画の置き場所がこのセッションの作業フォルダの外なら、書くたびに許可を求められる。止まらずに続ける（許可はその場で利用者が答える。文章で頼んで答えを待つと、そこでターンが終わり、frontmatter の `effort` と `allowed-tools` が外れる）
@@ -118,7 +118,7 @@ allowed-tools: Bash(shipstack check-requirements *), Bash(shipstack check-plan *
 ### 6. 形を確かめる
 
 ```bash
-shipstack check-plan <計画のディレクトリ>
+"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" check-plan <計画のディレクトリ>
 ```
 
 - `problems` が出たら直し、出なくなるまで繰り返す。指揮役は、problems のある計画を動かさない
@@ -158,8 +158,8 @@ shipstack check-plan <計画のディレクトリ>
 - 次にすること。利用者が計画を読んで承認し、開始前に人がすることを済ませてから、リポジトリのルートで動かす
 
   ```bash
-  "${CLAUDE_PLUGIN_ROOT}/bin/shipstack" run <計画のディレクトリ> --dry-run
-  "${CLAUDE_PLUGIN_ROOT}/bin/shipstack" run <計画のディレクトリ>
+  "${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" run <計画のディレクトリ> --dry-run
+  "${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" run <計画のディレクトリ>
   ```
 
   実装と仕上げが済むと、指揮役が検証を始めるコマンド（`shipstack check <計画のディレクトリ>`）を示す

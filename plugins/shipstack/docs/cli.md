@@ -1,6 +1,6 @@
 # shipstack コマンドと決まりのフック
 
-プラグインの `bin/shipstack`（指揮役と、スキルが使う決定論的な操作のサブコマンド）と、`scripts/guard.py`（決まりのフック）の動きです。使い方は [README](../README.md) にあります。
+プラグインの `scripts/shipstack`（指揮役と、スキルが使う決定論的な操作のサブコマンド）と、`scripts/guard.py`（決まりのフック）の動きです。使い方は [README](../README.md) にあります。
 
 判断の要らない操作は、文章の指示ではなくここで行います。同じ入力なら同じ結果になり、スキルごとに書き方がずれません。
 
@@ -8,19 +8,19 @@
 
 | ファイル | 役目 |
 | --- | --- |
-| `bin/shipstack` | 指揮役と、決定論的な操作のサブコマンド（下の表） |
+| `scripts/shipstack` | 指揮役と、決定論的な操作のサブコマンド（下の表） |
 | `scripts/guard.py` | ワーカーのスキルの「守ること」を止める PreToolUse フック |
 | `scripts/guard.sh` | フックの入口。python3 が無いときは git・gh・wrangler だけを止める |
 | `tests/test_shipstack.py` | 試験。`tests/fakes/` の偽の `gh` と `claude` で、指揮役を最後まで回す |
 
-プラグインの `bin/` は、プラグインが有効な会話で Bash ツールの PATH に入ります（[公式の説明](https://code.claude.com/docs/en/plugins-reference)）。このためスキルは `shipstack <サブコマンド>` と裸のコマンドで呼び、`allowed-tools` も `Bash(shipstack check-plan *)` と書けます。2026-11-25 に 2.1.331 で、`claude -p --plugin-dir` で読んだプラグインの `bin/` が、本体の会話とフォークしたスキル（`context: fork`）の両方の PATH に入り、`allowed-tools` の事前の許可も効くことを確かめました。`bin/` のあるプラグインは claude.ai と Cowork には入りません（shipstack は Claude Code の CLI 向け）。
+`shipstack` は `scripts/` に置きます。最上位に `bin/` のあるプラグインは、claude.ai のアカウントに[入れられない](https://claude.com/docs/plugins/build)（クラウドの会話に届かない）ためです。`scripts/` は PATH に入らないので、スキルは `"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" <サブコマンド>` と呼び、`allowed-tools` も `Bash("${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" check-plan *)` と同じ形で書きます。`${CLAUDE_PLUGIN_ROOT}` が置き換わるのは、SKILL.md の本文と `allowed-tools` です（[公式の説明](https://code.claude.com/docs/en/skills#available-string-substitutions)）。`references/` のファイルでは置き換わらないので、そこには打つコマンドを書かず、`shipstack <サブコマンド>` と名前だけを書きます。2026-12-26 に 2.1.358 で、`claude -p --plugin-dir` で読んだプラグインの、ふつうのスキルとフォークしたスキル（`context: fork`）の両方で、`allowed-tools` に書いたサブコマンドだけが許可なしに通ることを確かめました（場所の名前に空白があっても同じ）。
 
 ## 指揮役（shipstack run）
 
 リポジトリのルートで、計画のディレクトリを渡して動かします。`<プラグインの場所>` は、プラグインを入れた場所です。計画のスキル（`/shipstack:writing-implementation-plan`）が最後の報告で、この場所を埋めたコマンドを示します。
 
 ```bash
-<プラグインの場所>/bin/shipstack run <計画のディレクトリ> [--dry-run] [--once] [--yes] [--retry] [--fresh]
+<プラグインの場所>/scripts/shipstack run <計画のディレクトリ> [--dry-run] [--once] [--yes] [--retry] [--fresh]
 ```
 
 ワーカーは `/shipstack:<スキル>` で起動します（プラグインの名前は、このスクリプトから見た `../.claude-plugin/plugin.json` から読む）。ワーカーには `--plugin-dir` でこのプラグインの根（このスクリプトから見た `..`）を渡すので、ワーカーは指揮役と同じ版のスキルと `shipstack` で動きます。同じ名前のインストール済みのプラグインは、その会話だけ置き換わり（[公式の説明](https://code.claude.com/docs/en/plugins/loading#name-conflicts)）、ワーカーを動かす設定のフォルダ（`CLAUDE_CONFIG_DIR`）にプラグインを入れていなくても動きます。
@@ -173,7 +173,7 @@ Claude のモデルには、サイバーセキュリティ・生物・暗号の�
 仕上げのワーカーは、テスト・CI・E2E で確かめられずに残ったことを、計画のディレクトリの検証ファイル `checks.json` に書きます（形は [checks-format.md](../skills/finalizing-feature-pr/references/checks-format.md)）。人がいるときに次を打つと、Claude Code の新しい会話が開き、検証がすぐに始まります。
 
 ```bash
-<プラグインの場所>/bin/shipstack check <計画のディレクトリ>
+<プラグインの場所>/scripts/shipstack check <計画のディレクトリ>
 ```
 
 - **マージの前か後か**は、PR の状態で決める。開いていれば `before_merge`（プレビュー環境）、マージ済みなら `after_merge`（本番）。残りが無ければ会話を開かずに、マージできることか、次にいつ打つかを示す
@@ -184,7 +184,7 @@ Claude のモデルには、サイバーセキュリティ・生物・暗号の�
 - **結果**は項目ごとに `.runs/check-results.jsonl` に、証拠と、そのときのコミットと一緒に残る。もう一度打つと、不合格と、まだの項目だけを検証する（`--all` ですべて）。項目の中身を変えると、その項目の前の結果は使わない。合格した後に push があれば、会話が差分を見て、関わる項目だけをやり直す
 - **不合格**は記録して報告するだけで、コードは直さない。直すかは人が決める
 - **待つ項目**（`wait`。「マージの 7 日後」など）は、時刻が来るまで残りに数えない。時刻の後に同じコマンドを打つ
-- 形を JSON にしたのは、`bin/shipstack` が Python の標準ライブラリだけで動くため（YAML の読み取りは標準ライブラリに無い）
+- 形を JSON にしたのは、`scripts/shipstack` が Python の標準ライブラリだけで動くため（YAML の読み取りは標準ライブラリに無い）
 
 ### 次に行うことの決め方（next）
 
