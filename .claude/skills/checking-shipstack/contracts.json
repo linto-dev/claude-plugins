@@ -403,13 +403,13 @@
     },
     {
       "id": "cloud-session-github",
-      "claim": "このスキル自身が動くクラウドの会話では、gh pr・gh issue が使えない（GraphQL が拒否される）。PR は gh api の REST で作る。push は claude/ のブランチにする。既定のネットワークで code.claude.com・platform.claude.com・raw.githubusercontent.com・registry.npmjs.org・*.r2.cloudflarestorage.com に届く。ネットワークシークレットは R2 の署名（AWS 以外の SigV4）を作れないので、R2 の鍵は専用の環境の環境変数で渡す",
+      "claim": "クラウドの会話（このスキル自身と、クラウドで動かす shipstack）では、gh pr・gh issue が使えない（GraphQL が拒否され、文面に「GraphQL is not available」が入る）。PR は gh api の REST で読み書きし、{owner}/{repo} は gh が埋める。draft を外すのは POST /repos/{owner}/{repo}/pulls/{n}/ccr/ready_for_review。gh run は使える。このスキルの push は claude/ のブランチにする。既定のネットワークで code.claude.com・platform.claude.com・raw.githubusercontent.com・registry.npmjs.org・*.r2.cloudflarestorage.com に届く。ネットワークシークレットは R2 の署名（AWS 以外の SigV4）を作れないので、R2 の鍵は専用の環境の環境変数で渡す",
       "documented": true,
       "pages": ["cc-routines", "cc-cloud-environments"],
       "keywords": ["GitHub proxy", "GraphQL", "allowlist", "scheduled task", "routine", "network secret", "r2.cloudflarestorage", ["cloud session", "GitHub"], ["cloud session", "gh "]],
-      "used_in": [".claude/skills/checking-shipstack/SKILL.md", ".claude/hooks/cloud-push-guard.py"],
-      "verify": "文書の cloud-environments の「GitHub proxy」と「Default allowed domains」",
-      "verified": "2.1.327（2026-11-18、文書）"
+      "used_in": ["plugins/shipstack/scripts/shipstack", ".claude/skills/checking-shipstack/SKILL.md", ".claude/hooks/cloud-push-guard.py"],
+      "verify": "文書の cloud-environments の「GitHub proxy」と「Default allowed domains」。クラウドの会話で gh pr list を打ち、403 の文面が示す経路を見る",
+      "verified": "2.1.358（2026-12-26、文書と実測）"
     }
   ]
 }

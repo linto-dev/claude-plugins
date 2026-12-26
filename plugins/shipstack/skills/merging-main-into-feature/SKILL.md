@@ -84,7 +84,7 @@ main から入った変更が、まだ終わっていないフェーズの計画
    "${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" commit-check merge-main "$msg" && git commit -F "$msg"
    ```
 
-3. `git push` する。CI は待たない。次のフェーズのワーカーが、自分の push の前にこの push の CI を確かめ、落ちていれば直す。CI を待つコマンド（`shipstack ci`、`gh pr checks --watch`、Monitor）は使わずに 6 に進む
+3. `git push` する。CI は待たない。次のフェーズのワーカーが、自分の push の前にこの push の CI を確かめ、落ちていれば直す。CI を待つコマンド（`shipstack ci`、`gh run watch`、Monitor）は使わずに 6 に進む
 
 ### 6. 結果ファイルを書いて報告する
 

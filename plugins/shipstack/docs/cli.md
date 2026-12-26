@@ -129,12 +129,12 @@ Claude のモデルには、サイバーセキュリティ・生物・暗号の�
 
 ### 許可するコマンドのルール
 
-ワーカーは auto mode で動くので、外部に書き込む操作（`gh pr edit <番号> --add-label preview` など）は分類器が判定します。分類器は利用者の発言を許可として読みますが、計画の README に文章で書いた「許可するコマンド」は、ワーカーがスクリプトの出力として読むだけなので許可になりません。このため、ある計画のフェーズ 1（2026-11-05）では、許可したはずのラベル貼りが「Unrequested Commit in a Connected App」で拒否され、プレビュー環境の確認がすべて人の手に回りました。
+ワーカーは auto mode で動くので、外部に書き込む操作（PR にラベルを貼る `gh api` など）は分類器が判定します。分類器は利用者の発言を許可として読みますが、計画の README に文章で書いた「許可するコマンド」は、ワーカーがスクリプトの出力として読むだけなので許可になりません。このため、ある計画のフェーズ 1（2026-11-05）では、許可したはずのラベル貼りが「Unrequested Commit in a Connected App」で拒否され、プレビュー環境の確認がすべて人の手に回りました。
 
 計画の README の「プロンプトに入れる値」に、次の欄を足すと、指揮役がワーカーに `--settings '{"permissions":{"allow":[…]}}'` で渡します。欄は任意で、無いか「なし」なら何も渡しません。
 
 ```md
-| `{{許可するコマンドのルール}}` | `Bash(gh pr edit * --add-label preview)`、`Bash(gh pr view *)`、`Bash(gh pr checks *)`、`Bash(gh run view *)` |
+| `{{許可するコマンドのルール}}` | `Bash(gh api 'repos/{owner}/{repo}/issues/*/labels' -f 'labels[]=preview')`、`Bash(gh run view *)` |
 ```
 
 - 書き方は Claude Code の[許可ルール](https://code.claude.com/docs/en/permissions)。1 つずつコードの書式で書く。`*` はサブコマンドの後に置く。道具の名前だけ、`Bash(*)`、サブコマンドより前に `*` があるもの（`Bash(gh *)` は `gh pr merge` まで通す）、`Read(**)` のような広いルールは、起動する前に止める
@@ -158,6 +158,24 @@ Claude のモデルには、サイバーセキュリティ・生物・暗号の�
 - **ログイン**: 指揮役は、ログインできているかを前もって確かめない（CLI ごとに確かめ方が違い、変わりうるため）。ワーカーは CLI にログインを求められたら、ログインのコマンドは打たずに、結果ファイルを `--status login` で書いて終える（`--stopped-reason` に、CLI のエラーの 1 行と、CLI が示したログインのコマンド）。指揮役は結果ファイルを消し（失敗としては数えない）、通知して理由を示す。端末なら、人が別の端末でログインして Enter を押すのを待ち、同じ会話を続きから再開する。端末でなければ止まり、打ち直すと続きから再開する。まだログインできていなければ、ワーカーがもう一度 `--status login` で終える
 - 要件定義と計画のスキルは、利用者との会話の中で CLI がログインを求めたら、AskUserQuestion でログインを頼む
 - クラウドに書く作業（プレビューへの試験データの投入、資源の作成など）は、実装に要るものなら計画の「開始前に人がすること」に、確かめに要るものなら[検証ファイル](#マージの前と後の検証shipstack-check)に回す
+
+### クラウドの会話での資格情報
+
+クラウドの会話では、人がブラウザで行うログイン（`wrangler login`、`gcloud auth login`）が[使えません](https://code.claude.com/docs/en/cloud-environments#what-carries-over-from-your-setup)。読むだけの資格情報を、環境の[ネットワークシークレット](https://code.claude.com/docs/en/cloud-environments#add-network-secrets)に人が登録します。値は会話の VM に入らず、proxy が送り先のホストを見て要求に付けます。
+
+| | Cloudflare（wrangler） | Google Cloud（gcloud） |
+| --- | --- | --- |
+| 用意するもの | 読むだけの API トークン（期限を付ける） | 読むだけのロールを付けた専用のサービスアカウントの鍵（JSON） |
+| 種類 | Bearer | GCP access token (with Service Account Key) |
+| 送り先 | `api.cloudflare.com` | `*.googleapis.com` |
+| 環境変数 | `CLOUDFLARE_API_TOKEN=proxy-injected`（本物ではない目印。無いと wrangler がログインを求める）と `CLOUDFLARE_ACCOUNT_ID` | 要らない（`CLOUDSDK_AUTH_ACCESS_TOKEN` は、会話が始めから持つ） |
+| CLI | リポジトリの依存の wrangler を使う | 始めから入っている |
+
+- 計画の `{{クラウドの CLI}}` は、手元と同じでよい。`CLOUDFLARE_API_TOKEN` があると、wrangler は `--profile` を[使わない](https://developers.cloudflare.com/workers/wrangler/profiles/#profiles-and-environment-variables)（2026-12-26 に wrangler 4 で確かめた）
+- 1 つのホストに送るシークレットは、環境ごとに 1 つだけ。Cloudflare のアカウントや Google Cloud のプロジェクトごとに環境を分ける
+- 読むだけの決まりは分類器も守らせるが、資格情報の権限でも書けないようにしておく。デプロイの資格情報は渡さない（GitHub Actions が持つ）
+- `wrangler tail` は WebSocket を使うので、クラウドの会話の proxy を通らない。ログは手元で読む
+- 2026-12-26 の時点で、本物の資格情報を登録して読むところまでは確かめていない
 
 ### ワーカーの報告
 
@@ -197,6 +215,15 @@ Claude のモデルには、サイバーセキュリティ・生物・暗号の�
 5. 機能の PR が仕上げ済み（本文に「進捗」の節が無い。0.8 までが付けたタイトルの `WIP:` も無い） → 何もしない（マージ待ち）
 6. 決定と学びの記録が済んでいない（「手順: <計画名>-decisions」のコミットも、PR の進捗のその行のチェックも無い） → `recording-plan-decisions`
 7. → `finalizing-feature-pr`
+
+## GitHub の読み書き
+
+GitHub は REST（`gh api`）で読み書きします。[クラウドの会話](https://code.claude.com/docs/en/cloud-environments#github-proxy)では GraphQL が 403 になり、GraphQL を使う `gh pr` と `gh issue` が動かないためです。手元でもクラウドでも同じ動きになります。
+
+- PR は、機能ブランチと向き先で探す。開いているもの、マージ済み、閉じたものの順に選ぶ
+- CI は、PR の先頭のコミットのチェック（GitHub Actions など）とステータス（外のサービス）を合わせ、`gh pr checks` と同じ区分に分ける。同じワークフローを同じきっかけで流し直したら、新しいほうだけを見る
+- draft を外す操作は GitHub の REST に無い。手元では `gh pr ready` を使い、GraphQL を断られたら、クラウドの会話の proxy が用意する `POST /repos/{owner}/{repo}/pulls/{n}/ccr/ready_for_review` を使う
+- `gh run`（一覧、ログ、待つ）は REST なので、クラウドでもそのまま使える（2026-12-26 に 2.1.358 で、`gh run view --log` まで確かめた）
 
 ## サブコマンド
 
@@ -259,7 +286,7 @@ Claude のモデルには、サイバーセキュリティ・生物・暗号の�
 
 | 役目 | 使うスキル | 止めるもの（全員に共通のものに加えて） |
 | --- | --- | --- |
-| すべて | — | force push、main への push とコミット、origin に無いブランチの push、ブランチやタグを消す・送る push、push 済みのコミットの amend と reset、`reset --hard`、rebase、pull、ブランチとタグの作成と削除、worktree の作成と削除、`git clean -f`、`gh pr merge`・`close`、PR の向き先の変更、書き込む `gh api`、`gh workflow run`、draft でない PR の作成、秘密の値の書き込み（`gh secret`・`gh variable` の set と delete、wrangler の `secret put`・`delete`・`bulk`、`versions secret`、`secrets-store` の作成・更新・削除、`--secrets-file`） |
+| すべて | — | force push、main への push とコミット、origin に無いブランチの push、ブランチやタグを消す・送る push、push 済みのコミットの amend と reset、`reset --hard`、rebase、pull、ブランチとタグの作成と削除、worktree の作成と削除、`git clean -f`、`gh pr merge`・`close`、PR の向き先の変更、書き込む `gh api`（PR にラベルを足すだけのものは通す）、`gh workflow run`、draft でない PR の作成、秘密の値の書き込み（`gh secret`・`gh variable` の set と delete、wrangler の `secret put`・`delete`・`bulk`、`versions secret`、`secrets-store` の作成・更新・削除、`--secrets-file`） |
 | `implement` | implementing-plan-phase | merge |
 | `merge-main` | merging-main-into-feature | `origin/<既定のブランチ>` 以外の merge、PR の作成 |
 | `decisions` | recording-plan-decisions | merge、PR の作成 |
