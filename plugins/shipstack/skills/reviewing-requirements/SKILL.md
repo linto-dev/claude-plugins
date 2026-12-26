@@ -7,7 +7,7 @@ effort: high
 context: fork
 background: false
 disallowed-tools: Write, Edit, NotebookEdit
-allowed-tools: Bash(shipstack check-requirements *), Bash(diff -u *)
+allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" check-requirements *), Bash(diff -u *)
 ---
 
 # 要件定義書を点検する
@@ -44,7 +44,7 @@ allowed-tools: Bash(shipstack check-requirements *), Bash(diff -u *)
 1. リポジトリのルートで形を確かめる。`problems`・`warnings`・`assumptions` を指摘の材料にする
 
    ```bash
-   shipstack check-requirements $plan_dir
+   "${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" check-requirements $plan_dir
    ```
 
 2. `requirements.md` を読む。「材料」にある資料のうち読めるものと、リポジトリの CLAUDE.md、`docs/domain/`、`docs/security.md`、ADR、要件が前提にしているコードを読む

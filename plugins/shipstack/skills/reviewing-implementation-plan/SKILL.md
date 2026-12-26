@@ -7,7 +7,7 @@ effort: high
 context: fork
 background: false
 disallowed-tools: Write, Edit, NotebookEdit
-allowed-tools: Bash(shipstack check-plan *), Bash(diff -ru *)
+allowed-tools: Bash("${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" check-plan *), Bash(diff -ru *)
 ---
 
 # 実装計画を点検する
@@ -44,7 +44,7 @@ allowed-tools: Bash(shipstack check-plan *), Bash(diff -ru *)
 1. リポジトリのルートで形を確かめる。`problems`・`warnings`・`assumptions` を指摘の材料にする
 
    ```bash
-   shipstack check-plan $plan_dir
+   "${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" check-plan $plan_dir
    ```
 
 2. 要件定義書、計画の README、すべての計画書と、計画の形（plan-format.md）を読む。リポジトリの CLAUDE.md と、計画が触る箇所のコード・テスト・ADR を読む。計画の変更が触れる分野の設計の決まりを読む（各ファイルの「確認の問い」を点検に使う）

@@ -17,7 +17,7 @@ hooks:
 
 引数: `$ARGUMENTS`
 
-検証ファイルの項目を実物で確かめ、合否を記録する。実装した会話とは別の立場で見る。項目の形は `${CLAUDE_PLUGIN_ROOT}/skills/finalizing-feature-pr/references/checks-format.md` にある。`shipstack` コマンド（Bash の PATH にある）はリポジトリのルートで実行し、出力の JSON を読む。
+検証ファイルの項目を実物で確かめ、合否を記録する。実装した会話とは別の立場で見る。項目の形は `${CLAUDE_PLUGIN_ROOT}/skills/finalizing-feature-pr/references/checks-format.md` にある。`shipstack` コマンド（`"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack"`。いつもこのパスで打ち、裸の `shipstack` では打たない）はリポジトリのルートで実行し、出力の JSON を読む。
 
 利用者とのやりとりと記録は日本語で書く。
 
@@ -38,14 +38,14 @@ hooks:
 ### 1. 項目を読む
 
 ```bash
-shipstack check-list $ARGUMENTS
+"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" check-list $ARGUMENTS
 ```
 
 `remaining` の項目を、書かれた順に検証する。無ければ、そう伝えて終える。`status` が `pass` で `older_commit` が true の項目は、`git fetch origin` の後に `git diff --stat <commit> <今の commit>` を見て、項目に関わるコードが変わっていればやり直す。
 
 ### 2. 環境をそろえる
 
-- **プレビュー**（残りに `env` が preview の項目があるとき）: PR に `preview_label` のラベルが無ければ、`gh pr edit <番号> --add-label <ラベル>` で付ける。`shipstack ci <計画のディレクトリ>` を、`pending` でなくなるまで前景で繰り返す。URL は PR のコメントかデプロイの記録から取り、`{{preview_url}}` に使う。`preview_label` が null のときは、`.github/workflows/` で立ち上げ方を確かめる
+- **プレビュー**（残りに `env` が preview の項目があるとき）: PR に `preview_label` のラベルが無ければ、`gh pr edit <番号> --add-label <ラベル>` で付ける。`"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" ci <計画のディレクトリ>` を、`pending` でなくなるまで前景で繰り返す。URL は PR のコメントかデプロイの記録から取り、`{{preview_url}}` に使う。`preview_label` が null のときは、`.github/workflows/` で立ち上げ方を確かめる
 - **本番**（マージの後）: `gh run list --commit <commit>` で、マージのコミットのデプロイが成功したことを確かめる。動いていれば `gh run watch <id>` で待つ。失敗していれば検証せずに、そのことを伝えて終える
 - 動いているのが今の commit であることを確かめる（デプロイの記録、版を返す画面やヘッダーなど）。古い版を検証しても合否にならない
 - `run` がリポジトリのファイルを使うなら、手元の HEAD が `commit` と同じかを確かめる。違えば、未コミットの変更が無いことを見たうえで `git switch --detach <commit>` にし、最後に元のブランチへ戻す
@@ -62,7 +62,7 @@ shipstack check-list $ARGUMENTS
 終わるたびに記録する（後でまとめて書かない。途中で閉じても、次は残りから始められる）。
 
 ```bash
-shipstack check-record <計画のディレクトリ> <id> <pass|fail|blocked|skipped> --evidence "<実行したことと、観察した結果>"
+"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" check-record <計画のディレクトリ> <id> <pass|fail|blocked|skipped> --evidence "<実行したことと、観察した結果>"
 ```
 
 | 結果 | 使うとき |

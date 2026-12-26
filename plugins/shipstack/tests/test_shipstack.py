@@ -1,4 +1,4 @@
-"""shipstack のスクリプト（bin/shipstack と scripts/guard.py）の試験。
+"""shipstack のスクリプト（scripts/shipstack と scripts/guard.py）の試験。
 
 使い方（リポジトリのルートで）: python3 -I -B -m unittest discover -s plugins/shipstack/tests -v
 
@@ -24,7 +24,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-# bin/ と scripts/ に __pycache__ を作らない（shipstack を読み込んで関数を試すため）。
+# scripts/ に __pycache__ を作らない（shipstack を読み込んで関数を試すため）。
 sys.dont_write_bytecode = True
 
 HERE = Path(__file__).resolve().parent
@@ -33,7 +33,7 @@ SCRIPTS = PLUGIN_ROOT / "scripts"
 SKILLS = PLUGIN_ROOT / "skills"
 FAKES = HERE / "fakes"
 GUARD = SCRIPTS / "guard.py"
-SHIPSTACK = PLUGIN_ROOT / "bin" / "shipstack"
+SHIPSTACK = SCRIPTS / "shipstack"
 ENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
        "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid", "SHIPSTACK_NOTIFY": "0",
        "PATH": f"{FAKES}{os.pathsep}{os.environ['PATH']}", "SHIPSTACK_CLAUDE": str(FAKES / "claude")}
@@ -343,6 +343,31 @@ class Fixture(unittest.TestCase):
 
     def gh(self) -> dict:
         return json.loads(self.gh_state.read_text())
+
+
+class PluginLayoutTest(unittest.TestCase):
+    """claude.ai のアカウントに入れられる形（最上位に bin/ が無い）と、PATH に頼らない呼び方を保つ。"""
+
+    COMMAND = '"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack"'
+
+    def test_no_top_level_bin(self):
+        """最上位に bin/ のあるプラグインは、claude.ai が入れるのを断る（https://claude.com/docs/plugins/build ）。"""
+        tracked = subprocess.run(["git", "ls-files", "bin"], cwd=PLUGIN_ROOT, capture_output=True, text=True, check=True)
+        self.assertEqual(tracked.stdout, "")
+        self.assertTrue(os.access(SHIPSTACK, os.X_OK))
+
+    def test_skills_call_shipstack_by_its_path(self):
+        """スキルが会話で打つ shipstack は、プラグインの中のパスで書く。裸の名前は、PATH に無いか、別の版が動く。
+        run と check は人が打つもので、引数の無い `shipstack <サブコマンド>` は説明の中の名前なので、ここでは見ない。"""
+        bare = re.compile(r"(?:^\s*|`|&& |\()shipstack (?!run\b|check[ `])[a-z-]+ \S")
+        for path in sorted(SKILLS.glob("*/SKILL.md")):
+            text = path.read_text(encoding="utf-8")
+            for number, line in enumerate(text.splitlines(), 1):
+                self.assertNotRegex(line, bare, f"{path}:{number}")
+            allowed = re.search(r"^allowed-tools: (.+)$", text, re.M)
+            for subcommand in re.findall(r"shipstack\S* ([a-z-]+) \*\)", allowed.group(1) if allowed else ""):
+                self.assertIn(f"Bash({self.COMMAND} {subcommand} *)", allowed.group(1), path)
+                self.assertRegex(text, rf"(?m)^\s*{re.escape(self.COMMAND)} {subcommand} ", path)
 
 
 class GuardHookTest(unittest.TestCase):
@@ -1290,6 +1315,7 @@ class RunTest(Fixture):
         calls = self.worker_calls()
         self.assertIn(history[0]["session_id"], calls[1]["argv"][calls[1]["argv"].index("--resume") + 1])
         self.assertTrue(calls[1]["prompt"].startswith("（指揮役より）クラウドの CLI のログインを、人が済ませました。"), calls[1]["prompt"])
+        self.assertIn(f"- shipstack のコマンドは {shlex.quote(str(SHIPSTACK))} で打つ", calls[1]["prompt"])
         self.assertFalse((self.plan / ".runs" / "active.json").exists())
         self.assertEqual(load_shipstack().recent_failures(history[:1], "demo-p1"), 0)
 
@@ -1566,6 +1592,7 @@ class RunTest(Fixture):
         self.assertEqual(len(p1), 2)
         self.assertEqual(self.session_of(p1[1]), self.session_of(p1[0]))
         self.assertIn("人が Ctrl+C で止めた", p1[1]["prompt"])
+        self.assertIn(f"- shipstack のコマンドは {shlex.quote(str(SHIPSTACK))} で打つ", p1[1]["prompt"])
 
     def test_conductor_error_stops_the_worker_and_keeps_the_conversation(self):
         """指揮役が思いもよらない誤りで落ちても、ワーカーを残さない。残すと、確かめも記録もされないまま作業を続け、打ち直した run が
@@ -1916,7 +1943,7 @@ class CheckPlanTest(Fixture):
         seen = 0
         for skill in ("implementing-plan-phase", "merging-main-into-feature", "recording-plan-decisions", "finalizing-feature-pr"):
             for line in (skills / skill / "SKILL.md").read_text(encoding="utf-8").splitlines():
-                if "shipstack values" in line and "--require" in line:
+                if '/scripts/shipstack" values' in line and "--require" in line:
                     required = shlex.split(line.split("--require", 1)[1])
                     self.assertLessEqual(set(required), keys, skill)
                     seen += 1

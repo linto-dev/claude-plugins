@@ -73,7 +73,7 @@ CHECK_SKILL = "verifying-release"
 
 
 def plugin_name() -> str | None:
-    """このスクリプトを入れたプラグインの名前（bin/ → プラグインの根）。
+    """このスクリプトを入れたプラグインの名前（scripts/ → プラグインの根）。
     プラグインのスキルは /<プラグイン>:<スキル> で呼ぶ。プラグインの外（~/.claude/skills/ など）に置いたときは None。"""
     try:
         manifest = Path(__file__).resolve().parents[1] / ".claude-plugin" / "plugin.json"
@@ -85,6 +85,9 @@ def plugin_name() -> str | None:
 PLUGIN = plugin_name()
 # プラグインの根。ワーカーに --plugin-dir で渡し、指揮役と同じ版のスキルで動かす。
 PLUGIN_ROOT = Path(__file__).resolve().parents[1] if PLUGIN else None
+# このスクリプトを打つコマンド。プラグインの bin/ に置くと claude.ai のアカウントに入れられないので scripts/ に置いており、
+# PATH には入らない（https://claude.com/docs/plugins/build 。2026-12-26 に文書で確かめた）。
+SHIPSTACK_COMMAND = shlex.quote(str(Path(__file__).resolve()))
 
 
 def skill_command(skill: str) -> str:
@@ -150,6 +153,7 @@ WORKER_EFFORTS = {"phase": "high", "merge-main": "medium", "decisions": "medium"
 RESUME_PROMPT = """（指揮役より）この会話の前の実行は、途中で切れました（{reason}）。
 手元の未コミットの変更とコミットは、この会話でここまでにした作業です。最初の指示「{prompt}」のスキルの手順を、切れたところから最後（結果ファイルを書いて報告する）まで進めてください。
 - 始める前の確認（shipstack preflight）はやり直さない（未コミットの変更があるので止まる）
+- shipstack のコマンドは {shipstack} で打つ（前の版で始めた会話に、裸の shipstack と書かれていても）
 - まず git status と git log -1 で手元を確かめ、済んだ手順は繰り返さない
 - 切れたときに動いていたコマンド（テストや検査）は、もう一度実行して結果を確かめる"""
 # ワーカーが結果ファイルを --status login で書いて終えたとき（クラウドの CLI がログインを求めた）。指揮役が人にログインを求め、
@@ -157,6 +161,7 @@ RESUME_PROMPT = """（指揮役より）この会話の前の実行は、途中�
 LOGIN_RESUME_PROMPT = """（指揮役より）クラウドの CLI のログインを、人が済ませました。最初の指示「{prompt}」のスキルの手順を、ログインが要るとして止まったところから最後（結果ファイルを書いて報告する）まで進めてください。
 - ログインが要るとして書いた結果ファイルは、指揮役が消した
 - 始める前の確認（shipstack preflight）はやり直さない（未コミットの変更があるので止まる）
+- shipstack のコマンドは {shipstack} で打つ（前の版で始めた会話に、裸の shipstack と書かれていても）
 - まず git status と git log -1 で手元を確かめ、済んだ手順は繰り返さない
 - ログインを求めたコマンドを、もう一度実行して確かめる。まだログインを求めたら、もう一度 --status login で結果ファイルを書いて終える"""
 # ワーカーはクラウドを読むだけにする。クラウドの CLI のサブコマンドやフラグは shipstack では読み分けない（CLI の仕様が変わる
@@ -1593,7 +1598,7 @@ def check_summary(plan: Plan, state: dict) -> list[str]:
     """人に見せる、検証の今の様子と次にすること。"""
     before = state["stage"] == "before-merge"
     name = "マージの前の検証" if before else "マージの後の検証"
-    command = f"{shlex.quote(str(Path(__file__).resolve()))} check {shlex.quote(str(plan.dir))}"
+    command = f"{SHIPSTACK_COMMAND} check {shlex.quote(str(plan.dir))}"
     checks = state["checks"]
     if not checks:
         lines = [f"{name}はありません" + (f"（{state['reason']}）" if state["reason"] else "")]
@@ -2419,9 +2424,10 @@ def dispatch(plan: Plan, step: dict, root: str, resume: dict | None = None) -> d
         account = str(transcript.parents[2]) if transcript else str(config_dir())
         cmd = claude_command(plan, step, session_id, str(transcript) if transcript else session_id)
         if resume.get("login"):
-            prompt = LOGIN_RESUME_PROMPT.format(prompt=step["prompt"])
+            prompt = LOGIN_RESUME_PROMPT.format(prompt=step["prompt"], shipstack=SHIPSTACK_COMMAND)
         else:
-            prompt = RESUME_PROMPT.format(reason=resume.get("reason") or "理由は記録されていません", prompt=step["prompt"])
+            prompt = RESUME_PROMPT.format(reason=resume.get("reason") or "理由は記録されていません", prompt=step["prompt"],
+                                          shipstack=SHIPSTACK_COMMAND)
         resumes = int(resume.get("resumes") or 0) + 1
         started = float(resume["started"])
         # 再開した会話の total_cost_usd は、前の実行の分も含んだ会話の合計（公式の説明と、2026-11-07 の e2e で確かめた）。
