@@ -159,6 +159,24 @@ Claude のモデルには、サイバーセキュリティ・生物・暗号の�
 - 要件定義と計画のスキルは、利用者との会話の中で CLI がログインを求めたら、AskUserQuestion でログインを頼む
 - クラウドに書く作業（プレビューへの試験データの投入、資源の作成など）は、実装に要るものなら計画の「開始前に人がすること」に、確かめに要るものなら[検証ファイル](#マージの前と後の検証shipstack-check)に回す
 
+### クラウドの会話での資格情報
+
+クラウドの会話では、人がブラウザで行うログイン（`wrangler login`、`gcloud auth login`）が[使えません](https://code.claude.com/docs/en/cloud-environments#what-carries-over-from-your-setup)。読むだけの資格情報を、環境の[ネットワークシークレット](https://code.claude.com/docs/en/cloud-environments#add-network-secrets)に人が登録します。値は会話の VM に入らず、proxy が送り先のホストを見て要求に付けます。
+
+| | Cloudflare（wrangler） | Google Cloud（gcloud） |
+| --- | --- | --- |
+| 用意するもの | 読むだけの API トークン（期限を付ける） | 読むだけのロールを付けた専用のサービスアカウントの鍵（JSON） |
+| 種類 | Bearer | GCP access token (with Service Account Key) |
+| 送り先 | `api.cloudflare.com` | `*.googleapis.com` |
+| 環境変数 | `CLOUDFLARE_API_TOKEN=proxy-injected`（本物ではない目印。無いと wrangler がログインを求める）と `CLOUDFLARE_ACCOUNT_ID` | 要らない（`CLOUDSDK_AUTH_ACCESS_TOKEN` は、会話が始めから持つ） |
+| CLI | リポジトリの依存の wrangler を使う | 始めから入っている |
+
+- 計画の `{{クラウドの CLI}}` は、手元と同じでよい。`CLOUDFLARE_API_TOKEN` があると、wrangler は `--profile` を[使わない](https://developers.cloudflare.com/workers/wrangler/profiles/#profiles-and-environment-variables)（2026-12-26 に wrangler 4 で確かめた）
+- 1 つのホストに送るシークレットは、環境ごとに 1 つだけ。Cloudflare のアカウントや Google Cloud のプロジェクトごとに環境を分ける
+- 読むだけの決まりは分類器も守らせるが、資格情報の権限でも書けないようにしておく。デプロイの資格情報は渡さない（GitHub Actions が持つ）
+- `wrangler tail` は WebSocket を使うので、クラウドの会話の proxy を通らない。ログは手元で読む
+- 2026-12-26 の時点で、本物の資格情報を登録して読むところまでは確かめていない
+
 ### ワーカーの報告
 
 人のいない実行では、ワーカーが当たった問題を回り道して済ませると、誰にも見えません。ワーカーは、作業や環境の問題（計画書のコマンドが書いたとおりに動かない、shipstack やスキルのスクリプトが落ちるか黙って失敗する、資格情報や権限が効かない、計画書と今のコードが食い違う）に当たったら、止まらずに `shipstack report` で 1 件ずつ書いて続けます。直せたものや回り道できたものも書きます。
