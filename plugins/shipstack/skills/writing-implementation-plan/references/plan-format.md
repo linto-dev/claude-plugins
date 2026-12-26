@@ -99,7 +99,8 @@
 
 `{{許可するコマンドのルール}}` は、指揮役がワーカーに `--settings` で渡す。auto mode の分類器は文章の `{{許可するコマンド}}` を許可として読まないので、外部に書き込むコマンド（PR のラベルなど）はここに書かないと拒否されうる。
 
-- ルールを 1 つずつコードの書式で書き、「、」で並べる（例: `` `Bash(gh pr edit * --add-label preview)`、`Bash(gh pr view *)` ``）
+- ルールを 1 つずつコードの書式で書き、「、」で並べる（例: `` `Bash(gh api 'repos/{owner}/{repo}/issues/*/labels' -f 'labels[]=preview')`、`Bash(gh run view *)` ``）
+- GitHub の PR は `gh pr` ではなく `gh api` で書く（クラウドの会話では `gh pr` と `gh issue` が動かない）。`{owner}` と `{repo}` はそのまま書けば gh が埋める。フックが通す `gh api` の書き込みは、ラベルを足すものだけ
 - `*` はサブコマンドの後に置く。プログラム全体を許すルール（`Bash(gh *)`）や、何にでも付けられるコマンドのルール（`Bash(echo *)`）は書かない。`*` は `$(…)` で埋め込んだコマンドまで通すことがある。指揮役は広すぎるルールを見つけると、ワーカーを起動しない
 - 計画書の手順では、許可したコマンドを単独で実行させる（`&&`・`;`・`|` でつなぐと、ルールが効かずに分類器に回る）
 
@@ -125,8 +126,8 @@
 | `{{UI の方針}}` | なし |
 | `{{PR の決まり}}` | なし |
 | `{{ADR のディレクトリ}}` | `docs/adr/` |
-| `{{許可するコマンド}}` | `gh pr view`・`gh pr checks`・`gh run view` を許可する |
-| `{{許可するコマンドのルール}}` | `Bash(gh pr view *)`、`Bash(gh pr checks *)`、`Bash(gh run view *)` |
+| `{{許可するコマンド}}` | `gh run view` を許可する |
+| `{{許可するコマンドのルール}}` | `Bash(gh run view *)` |
 | `{{E2E}}` | なし |
 | `{{プレビューのラベル}}` | `preview` |
 | `{{クラウドの CLI}}` | `wrangler --profile work` |
@@ -136,8 +137,8 @@ E2E があるリポジトリの例（プレビューに手元から流し、記�
 
 ```md
 | `{{テストの範囲}}` | 単体テストと統合テストを書く。E2E は `apps/e2e/tests/dashboard-pages.e2e.ts` の表に行を足すだけにする（流して記録をコミットするのは仕上げ） |
-| `{{許可するコマンド}}` | 機能の PR に `gh pr edit <番号> --add-label preview` でラベルを貼ってよい。`pnpm test:e2e <PR 番号>` で E2E を流してよい |
-| `{{許可するコマンドのルール}}` | `Bash(gh pr edit * --add-label preview)`、`Bash(gh pr view *)`、`Bash(gh pr checks *)`、`Bash(gh run view *)`、`Bash(pnpm test:e2e *)` |
+| `{{許可するコマンド}}` | 機能の PR に `gh api 'repos/{owner}/{repo}/issues/<番号>/labels' -f 'labels[]=preview'` でラベルを貼ってよい。`pnpm test:e2e <PR 番号>` で E2E を流してよい |
+| `{{許可するコマンドのルール}}` | `Bash(gh api 'repos/{owner}/{repo}/issues/*/labels' -f 'labels[]=preview')`、`Bash(gh run view *)`、`Bash(pnpm test:e2e *)` |
 | `{{E2E}}` | `pnpm test:e2e <PR 番号>`（PR に `preview` ラベルを貼り、デプロイが終わってから流す。AI のモデルは手元の中継を通す。記録は `apps/e2e/.e2e/cache/` にコミットする。手順は `docs/e2e-testing.md`） |
 ```
 

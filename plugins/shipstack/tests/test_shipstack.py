@@ -22,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 # scripts/ に __pycache__ を作らない（shipstack を読み込んで関数を試すため）。
@@ -427,6 +428,7 @@ class GuardTest(Fixture):
             "gh pr edit 1 --body-file /tmp/body.md",
             'gh pr create --draft --base main --head feature/demo --title "feat: x" --body-file b.md',
             "gh api repos/o/r/pulls/1",
+            "gh api 'repos/{owner}/{repo}/issues/1/labels' -f 'labels[]=preview'",
             "gh api graphql -f query='query { viewer { login } }'",
             "echo 'git push --force' > notes.txt",
             "git push 2>&1 | tail -3",
@@ -470,6 +472,12 @@ class GuardTest(Fixture):
             "gh pr edit 1 --base develop",
             "gh api -X PATCH repos/o/r/pulls/1 -f title=x",
             "gh api repos/o/r/pulls/1/merge -X PUT",
+            "gh api repos/o/r/pulls -f title=x -f head=feature/demo -f base=main",
+            "gh api repos/o/r/pulls/1/ccr/ready_for_review -X POST",
+            "gh api -X PUT repos/o/r/issues/1/labels -f 'labels[]=preview'",
+            "gh api repos/o/r/issues/1/labels -f 'labels[]=preview' -f state=closed",
+            "gh api repos/o/r/issues/1/labels -F 'labels[]=@.env'",
+            "gh api repos/o/r/issues/1/comments -f body=x",
             "gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'",
             "gh workflow run deploy.yml",
         ]:
@@ -852,6 +860,43 @@ class PlanPhasesTest(Fixture):
         self.assertEqual((code, out["ci"], out["checks"][0]["run_id"]), (0, "fail", "123"), out)
         self.assertIn("--log-failed", out["note"])
 
+    def test_ci_reads_checks_like_gh_pr_checks(self):
+        """同じワークフローを流し直したら新しいほうだけを見る。別のワークフローの同じ名前と、外のサービスのステータスは残す。"""
+        self.feature_with_p1()
+        self.shipstack("pr-create", str(self.plan))
+        state = self.gh()
+        state["checks"] = [
+            {"name": "ci", "bucket": "cancel", "link": "", "suite": 1, "started_at": "2026-01-01T00:00:00Z"},
+            {"name": "ci", "bucket": "pass", "link": "", "suite": 2, "started_at": "2026-01-01T00:01:00Z"},
+            {"name": "e2e", "bucket": "skipping", "link": "", "suite": 2},
+            {"name": "deploy", "status": "success"}]
+        state["workflow_runs"] = [{"check_suite_id": 1, "workflow_id": 7, "event": "pull_request"},
+                                  {"check_suite_id": 2, "workflow_id": 7, "event": "pull_request"}]
+        self.gh_state.write_text(json.dumps(state))
+        ci = lambda: self.shipstack("ci", str(self.plan), "--interval", "0", "--timeout", "0", "--appear-grace", "0")[1]
+        out = ci()
+        self.assertEqual((out["ci"], out["pr"]), ("pass", state["prs"][0]["url"]), out)
+        self.assertEqual({c["name"]: c["bucket"] for c in out["checks"]}, {"ci": "pass", "e2e": "skipping", "deploy": "pass"})
+        state["workflow_runs"][0]["workflow_id"] = 8  # 別のワークフローの同じ名前のチェック
+        self.gh_state.write_text(json.dumps(state))
+        self.assertEqual((ci()["ci"], len(ci()["checks"])), ("fail", 4))
+        for status, expected in (("pending", "pending"), ("error", "fail")):
+            state["checks"] = [{"name": "deploy", "status": status}]
+            self.gh_state.write_text(json.dumps(state))
+            self.assertEqual(ci()["ci"], expected)
+        state["checks"] = []
+        self.gh_state.write_text(json.dumps(state))
+        self.assertEqual(ci()["ci"], "none")
+
+    def test_find_pr_ignores_other_branches(self):
+        """GitHub は読めない head の絞り込みを無視して全部の PR を返すので、別のブランチの PR を取り違えない。"""
+        module = load_shipstack()
+        rest = {"number": 1, "html_url": "u", "title": "t", "body": None, "state": "closed", "draft": False, "merged_at": None,
+                "head": {"ref": "feature/other", "sha": "a"}}
+        with unittest.mock.patch.object(module, "gh_api", return_value=[rest]):
+            self.assertIsNone(module.find_pr("feature/demo", "main"))
+            self.assertEqual(module.find_pr("feature/other", "main")["state"], "CLOSED")
+
     def test_phase_commit_message(self):
         plan_file = str(self.plan / "phase-02.md")
         code, skeleton = self.shipstack("commit-skeleton", "phase", plan_file)
@@ -1132,6 +1177,16 @@ class RunTest(Fixture):
         self.assertIn("feature/demo がまだありません", proc.stdout)
         self.assertFalse(git_ok_remote(self.repo, "feature/demo"))
         self.assertFalse((self.plan / ".runs").exists())
+
+    def test_runs_the_whole_plan_in_a_cloud_session(self):
+        """クラウドの会話では gh pr（GraphQL）が 403 になり、clone に origin/HEAD も main も無い。それでも最後まで進む。"""
+        sh("git", "remote", "set-head", "origin", "--delete", cwd=self.repo)
+        sh("git", "update-ref", "-d", "refs/remotes/origin/main", cwd=self.repo)
+        proc = self.run_plan(env={"FAKE_GH_CLOUD": "1"})
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual([h["name"] for h in self.history()], ["demo-p1", "demo-p2", "demo-decisions", "demo-finalize"])
+        pr = self.gh()["prs"][0]
+        self.assertEqual((pr["title"], pr["isDraft"]), ("feat(greet): あいさつの言語を選べるようにする", False))
 
     def test_runs_the_whole_plan_and_stops_at_merge(self):
         proc = self.run_plan()

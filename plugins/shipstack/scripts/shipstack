@@ -47,10 +47,10 @@ import shutil
 import signal
 import subprocess
 import sys
-import tempfile
 import time
 import uuid
 from pathlib import Path
+from urllib.parse import quote
 
 # 作業名は「計画名-p<番号>」、ほかの手順の名前は「計画名-decisions」など（英小文字・数字・ハイフン）。
 WORK_NAME = r"[a-z0-9]+(?:-[a-z0-9]+)*-p[0-9]+"
@@ -104,7 +104,7 @@ RUN_CI_TIMEOUT_SECONDS = 3600
 POST_PUSH_MARK = "（push の後に確かめる）"
 # push の直後は、GitHub がチェックを作るまで「no checks reported」と返す。ふつうは 1 分以内に現れる。
 CI_APPEAR_GRACE_SECONDS = 180
-# gh pr checks を読み直す間隔。GitHub の API の利用枠を食いすぎない長さ。
+# CI のチェックを読み直す間隔。GitHub の API の利用枠を食いすぎない長さ。
 CI_POLL_SECONDS = 20
 # 同じ手順がこの回数続けてうまくいかなかったら、run は --retry が無い限り次を起動しない。
 MAX_FAILURES = 2
@@ -220,9 +220,25 @@ def base_branch() -> str:
     return ref.removeprefix("origin/") if ref else "main"
 
 
-def gh_json(args: list[str]) -> object:
-    proc = run(["gh", *args])
-    return json.loads(proc.stdout)
+# GitHub は REST（gh api）で読み書きする。クラウドの会話（Claude Code on the web）では GraphQL が 403 になり、GraphQL を使う
+# gh pr・gh issue が動かないため（https://code.claude.com/docs/en/cloud-environments#github-proxy 。2026-12-26 に実測）。
+# {owner} と {repo} は gh が作業場所の remote から埋める。
+GRAPHQL_BLOCKED = "GraphQL is not available"
+
+
+def gh_api(path: str, method: str = "GET", body: dict | None = None, pages: bool = False) -> object:
+    """REST を呼び、返った JSON を返す。pages なら全ページを、ページの並び（リスト）で返す。"""
+    cmd = ["gh", "api", f"repos/{{owner}}/{{repo}}/{path}"]
+    if method != "GET":
+        cmd += ["--method", method]
+    if body is not None:
+        cmd += ["--input", "-"]
+    if pages:
+        cmd += ["--paginate", "--slurp"]
+    proc = run(cmd, input_text=None if body is None else json.dumps(body), check=False)
+    if proc.returncode:
+        raise Failure(f"gh api（{method} {path}）が失敗しました: {(proc.stderr or proc.stdout).strip()}")
+    return json.loads(proc.stdout) if proc.stdout.strip() else None
 
 
 # ---------------------------------------------------------------- Markdown
@@ -383,7 +399,7 @@ class Plan:
         broad = [r for r in rules if not narrow_rule(r)]
         if broad:
             raise Failure(f"「{ALLOW_RULES}」に広すぎるか読めないルールがあります: " + "、".join(broad)
-                          + "。1 つのコマンドに絞り、`*` はサブコマンドの後に置きます（例: `Bash(gh pr edit * --add-label preview)`）",
+                          + "。1 つのコマンドに絞り、`*` はサブコマンドの後に置きます（例: `Bash(gh run view *)`）",
                           broad=broad)
         return rules
 
@@ -875,13 +891,33 @@ def cmd_check_requirements(args) -> dict:
 
 def find_pr(feature: str, base: str) -> dict | None:
     """機能の PR。開いているものを優先し、無ければマージ済み、閉じたものの順。"""
-    prs = gh_json(["pr", "list", "--head", feature, "--base", base, "--state", "all",
-                   "--json", "number,url,title,state,body,isDraft,headRefOid,mergedAt,mergeCommit", "--limit", "20"])
+    # 「:」は %3A で書く。gh は :owner・:repo・:branch も置き換えるので、同じ名前のブランチを取り違える。
+    found = gh_api(f"pulls?state=all&head={{owner}}%3A{quote(feature, safe='')}&base={quote(base, safe='')}&per_page=50")
+    # GitHub は読めない head を無視して全部の PR を返すので、ブランチの名前をもう一度見る。
+    prs = [pr_fields(pr) for pr in found if pr["head"]["ref"] == feature]
     for state in ("OPEN", "MERGED", "CLOSED"):
         for pr in prs:
-            if pr.get("state") == state:
+            if pr["state"] == state:
                 return pr
     return None
+
+
+def pr_fields(pr: dict) -> dict:
+    """REST の PR から、shipstack が使う欄だけを取り出す。REST の state は、マージしたものも closed になる。"""
+    merged = pr.get("merged_at")
+    return {"number": pr["number"], "url": pr["html_url"], "title": pr["title"], "body": pr.get("body") or "",
+            "state": "MERGED" if merged else pr["state"].upper(), "isDraft": bool(pr.get("draft")),
+            "headRefOid": pr["head"]["sha"], "mergedAt": merged,
+            "mergeCommit": {"oid": pr.get("merge_commit_sha")} if merged else None}
+
+
+def open_pr(plan: Plan) -> dict:
+    pr = find_pr(plan.feature, base_branch())
+    if pr is None:
+        raise Failure(f"{plan.feature} の機能の PR がありません")
+    if pr["state"] != "OPEN":
+        raise Failure(f"機能の PR #{pr['number']} は {pr['state']} です")
+    return pr
 
 
 def is_finalized(pr: dict) -> bool:
@@ -1128,12 +1164,6 @@ def with_attribution(text: str) -> str:
     return text if ATTRIBUTION in text else f"{text}\n{ATTRIBUTION}\n"
 
 
-def gh_body_file(text: str) -> str:
-    with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as f:
-        f.write(text)
-        return f.name
-
-
 def cmd_pr_create(args) -> dict:
     plan = Plan(args.plan_dir)
     feature = plan.feature
@@ -1146,21 +1176,17 @@ def cmd_pr_create(args) -> dict:
     # README の残りの節（完了の条件、対象外など）は仕上げが読む材料。作業中の PR には、なぜと進捗だけを書く。
     body = "\n".join(line for name in ("なぜ", "進捗")
                      for line in (f"## {name}", "", *trimmed(find_section(written, name) or []), ""))
-    body_file = gh_body_file(with_attribution(body))
-    cmd = ["gh", "pr", "create", "--base", base, "--head", feature, "--title", title, "--body-file", body_file]
+    fields = {"title": title, "head": feature, "base": base, "body": with_attribution(body)}
     draft = True
     try:
-        created = run([*cmd, "--draft"], check=False)
-        if created.returncode and "draft pull requests are not supported" in created.stderr.lower():
-            # draft を使えないリポジトリ（古い GitHub Enterprise Server など）。仕上げ前かは「進捗」の節で見分けられる。
-            draft = False
-            created = run(cmd, check=False)
-        if created.returncode:
-            raise Failure(f"機能の PR を作れませんでした: {(created.stderr or created.stdout).strip()}")
-        url = created.stdout.strip()
-    finally:
-        os.unlink(body_file)
-    return {"ok": True, "created": True, "draft": draft, "pr": url.splitlines()[-1] if url else None, "title": title}
+        created = gh_api("pulls", "POST", {**fields, "draft": True})
+    except Failure as error:
+        if "draft pull requests are not supported" not in str(error).lower():
+            raise
+        # draft を使えないリポジトリ（古い GitHub Enterprise Server など）。仕上げ前かは「進捗」の節で見分けられる。
+        draft = False
+        created = gh_api("pulls", "POST", fields)
+    return {"ok": True, "created": True, "draft": draft, "pr": created["html_url"], "title": title}
 
 
 def trimmed(lines: list[str]) -> list[str]:
@@ -1202,24 +1228,28 @@ def normalized(text: str) -> str:
 
 
 def edit_pr(number: int, body: str, title: str | None = None) -> None:
-    body_file = gh_body_file(body)
-    try:
-        cmd = ["gh", "pr", "edit", str(number), "--body-file", body_file]
-        if title:
-            cmd += ["--title", title]
-        run(cmd)
-    finally:
-        os.unlink(body_file)
-    reread = gh_json(["pr", "view", str(number), "--json", "body,title"])
+    gh_api(f"pulls/{number}", "PATCH", {"body": body, **({"title": title} if title else {})})
+    reread = pr_fields(gh_api(f"pulls/{number}"))
     if normalized(reread["body"]) != normalized(body) or (title and reread["title"] != title):
         raise Failure("書き戻した PR が、書いたものと違います。ほかの誰かが同時に変えたかもしれません")
 
 
+def mark_ready(number: int) -> None:
+    """draft を外す。GitHub の REST にはこの操作が無い（GraphQL だけ）ので、手元では gh pr ready を使う。GraphQL を使えない
+    クラウドの会話では、Anthropic の proxy が用意する経路を使う（gh pr の 403 の文面が案内する。2026-12-26 に確かめた）。"""
+    proc = run(["gh", "pr", "ready", str(number)], check=False)
+    if proc.returncode:
+        message = (proc.stderr or proc.stdout).strip()
+        if GRAPHQL_BLOCKED not in message:
+            raise Failure(f"gh pr ready が失敗しました: {message}")
+        gh_api(f"pulls/{number}/ccr/ready_for_review", "POST")
+    if pr_fields(gh_api(f"pulls/{number}"))["isDraft"]:
+        raise Failure(f"機能の PR #{number} の draft を外せませんでした")
+
+
 def cmd_pr_check_off(args) -> dict:
     plan = Plan(args.plan_dir)
-    pr = gh_json(["pr", "view", plan.feature, "--json", "number,url,body,state"])
-    if pr["state"] != "OPEN":
-        raise Failure(f"機能の PR #{pr['number']} は {pr['state']} です")
+    pr = open_pr(plan)
     new_body, before, after = check_off(pr["body"], args.marker, args.note)
     result = {"ok": True, "pr": pr["url"], "line_before": before.rstrip("\r"), "line_after": after.rstrip("\r")}
     if new_body == pr["body"]:
@@ -1379,15 +1409,13 @@ def cmd_pr_finalize(args) -> dict:
         problems += pr_body_problems(text, unmet, bool(plan.values.get("PR の決まり")))
     if problems:
         return {"ok": False, "problems": problems}
-    pr = gh_json(["pr", "view", plan.feature, "--json", "number,url,state,isDraft"])
-    if pr["state"] != "OPEN":
-        raise Failure(f"機能の PR #{pr['number']} は {pr['state']} です")
+    pr = open_pr(plan)
     path = plan.runs / RECORD_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(record.strip() + "\n", encoding="utf-8")
     # draft を外してから本文を書く。間で切れても「進捗」の節が残るので、指揮役は仕上げをもう一度動かす。
-    if pr.get("isDraft"):
-        run(["gh", "pr", "ready", str(pr["number"])])
+    if pr["isDraft"]:
+        mark_ready(pr["number"])
     edit_pr(pr["number"], with_attribution(text), title=plan.pr_title)
     return {"ok": True, "pr": pr["url"], "title": plan.pr_title, "record": str(path)}
 
@@ -1685,43 +1713,68 @@ def cmd_check(args) -> int:
 # ---------------------------------------------------------------- ci
 
 
+# チェックの結論を gh pr checks と同じ区分に分ける（https://github.com/cli/cli の pkg/cmd/pr/checks/aggregate.go）。
+# 終わっていないものと、ここに無い結論（stale）は pending。
+CHECK_BUCKETS = {"success": "pass", "skipped": "skipping", "neutral": "skipping", "cancelled": "cancel", "error": "fail",
+                 "failure": "fail", "timed_out": "fail", "action_required": "fail", "startup_failure": "fail"}
+
+
+def commit_checks(sha: str) -> list[dict]:
+    """コミットのチェック（GitHub Actions など）とステータス（外のサービス）。gh pr checks と同じく、流し直したものは新しいほうだけ。"""
+    runs = [r for page in gh_api(f"commits/{sha}/check-runs?per_page=100", pages=True) for r in page["check_runs"]]
+    # 同じ名前のチェックが別の組（check suite）にあるときは、同じワークフローを同じきっかけでもう一度流したもの（ラベルを貼り直した
+    # など。前のものは取り消されうる）か、別のワークフローかを見分ける。
+    origin: dict = {}
+    suites: dict[str, set] = {}
+    for r in runs:
+        suites.setdefault(r["name"], set()).add((r.get("check_suite") or {}).get("id"))
+    if any(len(ids) > 1 for ids in suites.values()):
+        for page in gh_api(f"actions/runs?head_sha={sha}&per_page=100", pages=True):
+            origin.update({w["check_suite_id"]: (w["workflow_id"], w["event"]) for w in page["workflow_runs"]})
+    checks, seen = [], set()
+    for r in sorted(runs, key=lambda r: r.get("started_at") or "", reverse=True):
+        suite = (r.get("check_suite") or {}).get("id")
+        key = (r["name"], origin.get(suite, suite))
+        if key in seen:
+            continue
+        seen.add(key)
+        bucket = CHECK_BUCKETS.get(r.get("conclusion") or "", "pending") if r["status"] == "completed" else "pending"
+        checks.append({"name": r["name"], "bucket": bucket, "link": r.get("details_url") or ""})
+    for page in gh_api(f"commits/{sha}/status?per_page=100", pages=True):  # 名前ごとに最新のものだけが返る
+        checks += [{"name": s["context"], "bucket": CHECK_BUCKETS.get(s["state"], "pending"), "link": s.get("target_url") or ""}
+                   for s in page["statuses"]]
+    return checks
+
+
 def wait_ci(feature: str, timeout: int = CI_TIMEOUT_SECONDS, interval: int = CI_POLL_SECONDS,
             appear_grace: int = CI_APPEAR_GRACE_SECONDS) -> dict:
     start = time.monotonic()
+    base = base_branch()
     while True:
         waited = int(time.monotonic() - start)
-        proc = run(["gh", "pr", "checks", feature, "--json", "name,bucket,link"], check=False)
-        try:
-            checks = json.loads(proc.stdout) if proc.stdout.strip() else None
-        except json.JSONDecodeError:
-            checks = None
-        if checks is None:
-            message = (proc.stderr or proc.stdout).strip()
-            if "no pull requests found" in message:
-                return {"ok": True, "ci": "none", "checks": [], "waited_seconds": waited,
-                        "note": "機能の PR がまだありません（最初のフェーズの前）"}
-            if "no checks reported" not in message:
-                raise Failure(f"gh pr checks が失敗しました: {message}")
+        pr = find_pr(feature, base)
+        if pr is None:
+            return {"ok": True, "ci": "none", "pr": None, "checks": [], "waited_seconds": waited,
+                    "note": "機能の PR がまだありません（最初のフェーズの前）"}
+        checks = commit_checks(pr["headRefOid"])
+        if not checks:
             if waited >= appear_grace:
-                return {"ok": True, "ci": "none", "checks": [], "waited_seconds": waited,
+                return {"ok": True, "ci": "none", "pr": pr["url"], "checks": [], "waited_seconds": waited,
                         "note": f"{appear_grace} 秒待ってもチェックが現れません。このリポジトリの CI が機能の PR で走るかを確かめます"}
         else:
-            buckets = [c.get("bucket") for c in checks]
-            summary = []
+            buckets = [c["bucket"] for c in checks]
             for c in checks:
-                item = {"name": c.get("name"), "bucket": c.get("bucket"), "link": c.get("link")}
-                found = re.search(r"/actions/runs/([0-9]+)", c.get("link") or "")
+                found = re.search(r"/actions/runs/([0-9]+)", c["link"])
                 if found:
-                    item["run_id"] = found.group(1)
-                summary.append(item)
+                    c["run_id"] = found.group(1)
             if "pending" not in buckets:
                 failed = any(b in ("fail", "cancel") for b in buckets)
-                out = {"ok": True, "ci": "fail" if failed else "pass", "checks": summary, "waited_seconds": waited}
+                out = {"ok": True, "ci": "fail" if failed else "pass", "pr": pr["url"], "checks": checks, "waited_seconds": waited}
                 if failed:
                     out["note"] = "落ちたチェックのログは gh run view <run_id> --log-failed で読む"
                 return out
             if waited >= timeout:
-                return {"ok": True, "ci": "pending", "checks": summary, "waited_seconds": waited,
+                return {"ok": True, "ci": "pending", "pr": pr["url"], "checks": checks, "waited_seconds": waited,
                         "note": "まだ終わっていません。同じコマンドをもう一度実行して待ちます"}
         time.sleep(interval)
 
