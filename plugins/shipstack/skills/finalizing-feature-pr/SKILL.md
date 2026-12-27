@@ -60,8 +60,7 @@ hooks:
 ### 1. 始める前の確認
 
 - `"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" preflight <計画のディレクトリ> --require-phases-done` を実行する（機能ブランチで、origin と同じで、全フェーズのコミットがある）。`ok` が false なら止まる
-- `gh pr view {{機能ブランチ}}` で機能の PR があることを確かめる。無ければ止まる
-- 決定と学びの記録が済んでいることを確かめる。`git log origin/main..HEAD --format=%B | grep '^手順: {{計画名}}-decisions'` が出るか、機能の PR の本文の進捗の「決定と学びの記録」の行にチェックがあれば済み。どちらも無ければ止まる
+- `"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" next <計画のディレクトリ>` を実行し、`state` を見る。`pr` が null なら機能の PR が無いので止まる。`decisions_done` が false なら決定と学びの記録が済んでいないので止まる
 - `git merge-base --is-ancestor origin/main HEAD` で、main の変更が取り込まれているかを確かめる。取り込まれていなければ止まる（指揮役が先に `merging-main-into-feature` を動かす）
 - `"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" ci <計画のディレクトリ>` で、最後の push の CI を確かめる。前景で実行し、`pending` ならもう一度実行する。フェーズと決定と学びの記録は push の後に CI を待たずに進むので、最後の push の CI はここで初めて確かめる。`fail` なら 3 で直す
 

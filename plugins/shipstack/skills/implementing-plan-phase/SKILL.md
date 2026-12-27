@@ -127,7 +127,7 @@ hooks:
 1. `git push` で `origin/{{機能ブランチ}}` に push する
 2. 機能の PR が無ければ draft で作る（最初のフェーズ）。有れば何もせずに URL を返す。タイトルと本文（なぜ・進捗）は計画の README から取る: `"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" pr-create <計画のディレクトリ>`
 3. 機能の PR の本文の進捗で、このフェーズの行にチェックを入れ、コミットの短いハッシュを書き足す: `"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" pr-check-off <計画のディレクトリ> <作業名> <短いハッシュ>`
-4. この push の CI と、このフェーズの「push の後の確認」は待たない。次のフェーズのワーカーが自分の push の前に確かめ、最後のフェーズの分は仕上げが確かめる。CI を待つコマンド（`shipstack ci`、`gh pr checks --watch`、Monitor）は使わずに 7 に進む
+4. この push の CI と、このフェーズの「push の後の確認」は待たない。次のフェーズのワーカーが自分の push の前に確かめ、最後のフェーズの分は仕上げが確かめる。CI を待つコマンド（`shipstack ci`、`gh run watch`、Monitor）は使わずに 7 に進む
 
 ### 7. 結果ファイルを書いて報告する
 

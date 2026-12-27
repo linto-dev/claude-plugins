@@ -65,7 +65,24 @@ Claude Code の会話で次を打ちます。
 
 要件定義と計画を打つ設定のフォルダ（`CLAUDE_CONFIG_DIR`。既定は `~/.claude`）に入れます。ワーカー（`claude -p`）には、指揮役が `--plugin-dir` で自分と同じ版のプラグインを読ませるので、ワーカーだけを 2 つ目のアカウントで動かすときは、そのアカウントに入れなくても動きます。更新は `/plugin marketplace update linto-dev` で受け取ります。
 
-claude.ai のアカウントに入れると、[クラウドの会話](https://code.claude.com/docs/en/claude-code-on-the-web)にも読み込まれます。[claude.ai/customize/plugins](https://claude.ai/customize/plugins) の **Add > Add marketplace** で `linto-dev/claude-plugins` を足し、shipstack を **Add** します（Team と Enterprise では、足せるものを Owner が決める）。ただし、クラウドの会話では `gh pr` が使えないので、`shipstack run` はまだ動きません。
+claude.ai のアカウントに入れると、[クラウドの会話](https://code.claude.com/docs/en/claude-code-on-the-web)にも読み込まれます。[claude.ai/customize/plugins](https://claude.ai/customize/plugins) の **Add > Add marketplace** で `linto-dev/claude-plugins` を足し、shipstack を **Add** します（Team と Enterprise では、足せるものを Owner が決める）。
+
+### クラウドの会話で動かす
+
+要件定義、計画、`shipstack run` を、同じクラウドの会話の中で行います。計画のディレクトリはリポジトリの外にあり、ほかの会話からは見えないためです。`shipstack run` は、会話で Claude に「バックグラウンドで動かして」と頼みます（人が打てる端末が無いので、「開始前に人がすること」を済ませてから `--yes` を付けさせる）。
+
+- GitHub のログインは要りません。クラウドの会話が、つないだ GitHub の権限で読み書きします
+- `shipstack check`（検証）は端末と Chrome が要るので、手元で動かします
+- Claude Projects のスレッドでは動きません（スレッドの中で、ワーカーの `claude -p` がログインできない）
+- ワーカーにクラウドを読ませるなら、[クラウドの会話での資格情報](docs/cli.md#クラウドの会話での資格情報)のとおりに用意します。読ませないなら、何も要りません
+
+### 0.11.0 で変わったこと
+
+GitHub を `gh pr` ではなく `gh api`（REST）で読み書きするようにしました。クラウドの会話では `gh pr` が[使えない](https://code.claude.com/docs/en/cloud-environments#github-proxy)ためです。
+
+- `shipstack run` が、クラウドの会話でも動きます
+- PR にラベルを足す `gh api` を、決まりのフックが通します。クラウドで動かす計画の `{{許可するコマンドのルール}}` には、`gh pr edit` ではなくこの形を書きます（[許可するコマンドのルール](docs/cli.md#許可するコマンドのルール)）
+- 前に書いた計画は、手元ではそのまま動きます
 
 ### 0.10.0 で変わったこと
 

@@ -45,7 +45,7 @@ hooks:
 
 ### 2. 環境をそろえる
 
-- **プレビュー**（残りに `env` が preview の項目があるとき）: PR に `preview_label` のラベルが無ければ、`gh pr edit <番号> --add-label <ラベル>` で付ける。`"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" ci <計画のディレクトリ>` を、`pending` でなくなるまで前景で繰り返す。URL は PR のコメントかデプロイの記録から取り、`{{preview_url}}` に使う。`preview_label` が null のときは、`.github/workflows/` で立ち上げ方を確かめる
+- **プレビュー**（残りに `env` が preview の項目があるとき）: PR に `preview_label` のラベルが無ければ、`gh api 'repos/{owner}/{repo}/issues/<番号>/labels' -f 'labels[]=<ラベル>'` で付ける（`{owner}` と `{repo}` は gh が埋める）。`"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" ci <計画のディレクトリ>` を、`pending` でなくなるまで前景で繰り返す。URL は PR のコメントかデプロイの記録から取り、`{{preview_url}}` に使う。`preview_label` が null のときは、`.github/workflows/` で立ち上げ方を確かめる
 - **本番**（マージの後）: `gh run list --commit <commit>` で、マージのコミットのデプロイが成功したことを確かめる。動いていれば `gh run watch <id>` で待つ。失敗していれば検証せずに、そのことを伝えて終える
 - 動いているのが今の commit であることを確かめる（デプロイの記録、版を返す画面やヘッダーなど）。古い版を検証しても合否にならない
 - `run` がリポジトリのファイルを使うなら、手元の HEAD が `commit` と同じかを確かめる。違えば、未コミットの変更が無いことを見たうえで `git switch --detach <commit>` にし、最後に元のブランチへ戻す

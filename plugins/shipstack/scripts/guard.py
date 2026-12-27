@@ -604,6 +604,13 @@ def option_value(args: list[str], *names: str) -> str | None:
     return None
 
 
+def adds_labels(args: list[str], fields: list[str]) -> bool:
+    """PR にラベルを足すだけの gh api か（送るのは labels[] だけ）。"""
+    path = re.compile(r"/?repos/[^/?#]+/[^/?#]+/issues/[0-9]+/labels")
+    return (any(path.fullmatch(a) for a in args[1:]) and bool(fields) and not has(args, "--input")
+            and all(re.match(r"labels\[\]=[^@]", f) for f in fields))
+
+
 def check_gh(args: list[str], role: str) -> None:
     group, action = (args + ["", ""])[:2]
     rest = args[2:]
@@ -638,8 +645,10 @@ def check_gh(args: list[str], role: str) -> None:
         if "graphql" in positionals(args[1:], {"-X", "--method", "-f", "-F", "--raw-field", "--field", "-H", "--header", "--input", "-q", "--jq", "-t", "--template", "--hostname", "--cache"}):
             if not any("mutation" in f for f in fields):
                 return  # GraphQL の読み取り（query）は POST でも読むだけ
+        if method == "POST" and adds_labels(args, fields):
+            return  # gh pr edit --add-label と同じ操作。クラウドの会話では gh pr が動かないので、こちらを使う
         if method != "GET":
-            deny("gh api で書き込む操作（GET 以外、GraphQL の mutation）はしません。PR の作成と本文の更新は決まった gh pr のコマンドで行います")
+            deny("gh api で書き込む操作（GET 以外、GraphQL の mutation）はしません。PR の作成と本文の更新は shipstack のコマンドで行います（ラベルを足すのはよい）")
     elif group == "repo" and action in ("delete", "archive", "rename", "edit", "transfer"):
         deny(f"gh repo {action} はしません")
     elif group == "release" and action not in ("list", "view", "download"):

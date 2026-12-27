@@ -152,7 +152,7 @@ ${CLAUDE_SKILL_DIR}/scripts/check-adr.sh --plan-dir <計画のディレクトリ
    ```
 
 4. `git push` し、機能の PR の進捗にチェックを入れる: `"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" pr-check-off <計画のディレクトリ> 決定と学びの記録 <短いハッシュ>`
-5. CI は待たない。仕上げ（`finalizing-feature-pr`）が最初に確かめ、落ちていれば直す。CI を待つコマンド（`shipstack ci`、`gh pr checks --watch`、Monitor）は使わない
+5. CI は待たない。仕上げ（`finalizing-feature-pr`）が最初に確かめ、落ちていれば直す。CI を待つコマンド（`shipstack ci`、`gh run watch`、Monitor）は使わない
 
 何も残さないとき（材料に決定が無く、すべて「残さない」と判定し、リポジトリの対策も、書く業務の知識も無い）は、コミットしない。`"${CLAUDE_PLUGIN_ROOT}/scripts/shipstack" pr-check-off <計画のディレクトリ> 決定と学びの記録 なし` で、進捗の行にチェックを入れて「なし」と書く。残さなかった決定は、手順 8 の結果ファイルに `--not-kept "<決定>: <理由>"` で 1 つずつ書く（コミットが無いので、仕上げはここから記録に写す）。
 
